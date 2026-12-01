@@ -1,6 +1,7 @@
 """Authenticated invoice HTTP view safety and clean-install integration checks."""
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -13,7 +14,8 @@ import ats
 
 
 class FakeHass:
-    def __init__(self, invoices):
+    def __init__(self, invoices, config_path):
+        self.config = SimpleNamespace(path=config_path.joinpath)
         self.data = {"ats": {"test_entry": SimpleNamespace(data={"invoices": invoices})}}
 
     async def async_add_executor_job(self, func, *args):
@@ -36,7 +38,7 @@ async def test_pdf_endpoint_accepts_only_known_pdf_in_private_archive(tmp_path, 
     dest.parent.mkdir()
     dest.write_bytes(b"%PDF-1.7 TEST")
 
-    view = ats.ATSInvoicePDFView(FakeHass([invoice()]))
+    view = ats.ATSInvoicePDFView(FakeHass([invoice()], tmp_path))
     assert view.requires_auth is True
     response = await view.get(None, "2026", "INV_1")
     assert isinstance(response, web.FileResponse)
@@ -50,7 +52,7 @@ async def test_pdf_endpoint_rejects_unknown_invoice_and_wrong_year(tmp_path, mon
     monkeypatch.setattr(ats, "_PDF_ROOT", tmp_path)
     (tmp_path / "2026").mkdir()
     (tmp_path / "2026" / "INV_1.pdf").write_bytes(b"%PDF-1.7 TEST")
-    view = ats.ATSInvoicePDFView(FakeHass([invoice()]))
+    view = ats.ATSInvoicePDFView(FakeHass([invoice()], tmp_path))
 
     for year, number in (
         ("2026", "OTHER"),
@@ -66,7 +68,7 @@ async def test_pdf_endpoint_rejects_unknown_invoice_and_wrong_year(tmp_path, mon
 @pytest.mark.asyncio
 async def test_pdf_endpoint_rejects_missing_local_file(tmp_path, monkeypatch):
     monkeypatch.setattr(ats, "_PDF_ROOT", tmp_path)
-    view = ats.ATSInvoicePDFView(FakeHass([invoice()]))
+    view = ats.ATSInvoicePDFView(FakeHass([invoice()], tmp_path))
     with pytest.raises(web.HTTPNotFound):
         await view.get(None, "2026", "INV_1")
 
@@ -76,7 +78,7 @@ async def test_pdf_endpoint_rejects_portal_pdf_unavailable(tmp_path, monkeypatch
     monkeypatch.setattr(ats, "_PDF_ROOT", tmp_path)
     (tmp_path / "2026").mkdir()
     (tmp_path / "2026" / "INV_1.pdf").write_bytes(b"%PDF-1.7 TEST")
-    view = ats.ATSInvoicePDFView(FakeHass([invoice(pdf_exist=False)]))
+    view = ats.ATSInvoicePDFView(FakeHass([invoice(pdf_exist=False)], tmp_path))
     with pytest.raises(web.HTTPNotFound):
         await view.get(None, "2026", "INV_1")
 
@@ -193,3 +195,28 @@ async def test_yaml_lovelace_fallback_registers_frontend_module():
     finally:
         ats.add_extra_js_url = original
     assert urls == ["/ats_static/invoice-history-card.js?v=0.4.1"]
+
+
+@pytest.mark.asyncio
+async def test_invoice_uses_nas_alias_only_for_configured_supply(tmp_path, monkeypatch):
+    from ats import invoice_archive
+
+    share = tmp_path / "share"
+    root = share / "Utenze" / "ATS"
+    root.mkdir(parents=True)
+    (root / ".ha-invoice-archive").write_text("ats\n")
+    (root / ".ha-invoice-index.json").write_text('{"2026/INV_1.pdf":"storica.pdf"}')
+    existing = root / "storica.pdf"
+    existing.write_bytes(b"%PDF-1.7 TEST")
+    settings = tmp_path / "archivio_bollette.json"
+    settings.write_text(json.dumps({"ats": {"root": str(root), "supplies": ["SUPPLY_1"]}}))
+    monkeypatch.setattr(invoice_archive, "_SHARE", share)
+    monkeypatch.setattr(ats, "_PDF_ROOT", tmp_path / "legacy")
+
+    current = ats.ATSInvoicePDFView(FakeHass([invoice()], tmp_path))
+    response = await current.get(None, "2026", "INV_1")
+    assert isinstance(response, web.FileResponse)
+
+    historic = ats.ATSInvoicePDFView(FakeHass([{**invoice(), "SupplyNo": ["OLD"]}], tmp_path))
+    with pytest.raises(web.HTTPNotFound):
+        await historic.get(None, "2026", "INV_1")

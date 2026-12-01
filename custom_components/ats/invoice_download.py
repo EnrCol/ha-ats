@@ -17,6 +17,7 @@ import aiohttp
 from homeassistant.core import HomeAssistant
 
 from .auth import MODE_COOKIE, _HiddenFormFields
+from .invoice_archive import InvoiceArchive, InvoiceArchiveUnavailable, load_invoice_archive
 
 _PDF_ROOT = Path("/media/ats/fatture")
 _PDF_MAX_BYTES = 20 * 1024 * 1024
@@ -219,13 +220,35 @@ def _store_pdf(filename: Path, data: bytes) -> bool:
             os.unlink(temporary)
 
 
-async def async_download_invoice(hass: HomeAssistant, coordinator, invoice: dict) -> bool:
+async def nas_archive(hass: HomeAssistant) -> InvoiceArchive | None:
+    try:
+        config = Path(hass.config.path("archivio_bollette.json"))
+        return await hass.async_add_executor_job(load_invoice_archive, config, "ats")
+    except InvoiceArchiveUnavailable as err:
+        raise ATSInvoiceDownloadError(str(err)) from None
+
+
+async def invoice_filename(hass: HomeAssistant, archive: InvoiceArchive | None, year: str, number: str) -> Path:
+    relative = f"{year}/{number}.pdf"
+    if archive is None:
+        return _PDF_ROOT / relative
+    try:
+        return await hass.async_add_executor_job(archive.filename, relative)
+    except InvoiceArchiveUnavailable as err:
+        raise ATSInvoiceDownloadError(str(err)) from None
+
+
+async def async_download_invoice(
+    hass: HomeAssistant, coordinator, invoice: dict, archive: InvoiceArchive | None = None,
+) -> bool:
     """Download one invoice only if missing. Returns True for a new PDF."""
     if invoice.get("PdfExist") is not True:
         raise ATSInvoiceDownloadError("PDF della fattura non disponibile sul portale ATS")
 
     number, supply, year = _invoice_identity(invoice)
-    destination = _PDF_ROOT / str(year) / (number + ".pdf")
+    if archive is not None and supply not in (archive.supplies or ()):
+        raise ATSInvoiceDownloadError("Utenza esclusa dall’archiviazione ordinaria")
+    destination = await invoice_filename(hass, archive, str(year), number)
     if await hass.async_add_executor_job(destination.is_file):
         return False
 
@@ -248,4 +271,4 @@ async def async_download_invoice(hass: HomeAssistant, coordinator, invoice: dict
     except ATSInvoiceDownloadError:
         raise
     except OSError:
-        raise ATSInvoiceDownloadError("Impossibile salvare il PDF nella cartella media ATS") from None
+        raise ATSInvoiceDownloadError("Impossibile salvare il PDF nella cartella ATS configurata") from None

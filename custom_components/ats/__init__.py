@@ -34,8 +34,11 @@ from .invoice_download import (
     _PDF_ROOT,
     _SAFE_NAME,
     _invoice_identity,
+    _supply_code,
     ATSInvoiceDownloadError,
     async_download_invoice,
+    invoice_filename,
+    nas_archive,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -66,29 +69,41 @@ class ATSInvoicePDFView(HomeAssistantView):
         # A valid file path alone is insufficient: the invoice must also
         # belong to an ATS account currently loaded in this HA instance.
         matching_invoice = False
+        matched_supply = None
         for coordinator in self._hass.data.get(DOMAIN, {}).values():
             for invoice in (coordinator.data or {}).get("invoices") or []:
                 if invoice.get("PdfExist") is not True:
                     continue
                 try:
-                    invoice_number, _, invoice_year = _invoice_identity(invoice)
+                    invoice_number, invoice_supply, invoice_year = _invoice_identity(invoice)
                 except ATSInvoiceDownloadError:
                     continue
                 if invoice_number == number and str(invoice_year) == year:
                     matching_invoice = True
+                    matched_supply = invoice_supply
                     break
             if matching_invoice:
                 break
         if not matching_invoice:
             raise web.HTTPNotFound()
 
-        filename = _PDF_ROOT / year / (number + ".pdf")
+        try:
+            archive = await nas_archive(self._hass)
+            if archive is not None and matched_supply not in (archive.supplies or ()):
+                archive = None  # make existing historic local copies readable without archiving them
+            if archive is None:
+                filename = _PDF_ROOT / year / (number + ".pdf")
+            else:
+                filename = await invoice_filename(self._hass, archive, year, number)
+        except ATSInvoiceDownloadError as err:
+            raise web.HTTPServiceUnavailable(text=str(err)) from None
+        root = archive.root if archive else _PDF_ROOT
         # Never follow a link outside the private ATS archive. This check
         # and the filesystem lookup run in an executor.
         def _allowed_file() -> bool:
             return (
                 filename.is_file()
-                and filename.resolve().is_relative_to(_PDF_ROOT.resolve())
+                and filename.resolve().is_relative_to(root.resolve())
             )
 
         if not await self._hass.async_add_executor_job(_allowed_file):
@@ -211,6 +226,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         number = str(call.data.get("invoice_number") or "").strip()
         invoices = (coordinator.data or {}).get("invoices") or []
 
+        try:
+            archive = await nas_archive(hass)
+        except ATSInvoiceDownloadError as err:
+            raise HomeAssistantError(str(err)) from None
+        if archive is not None:
+            invoices = [invoice for invoice in invoices if _supply_code(invoice) in (archive.supplies or ())]
+
         if number:
             selected = [invoice for invoice in invoices if str(invoice.get("No") or "").strip() == number]
             if not selected:
@@ -226,7 +248,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         async with download_lock:
             for invoice in selected:
                 try:
-                    saved = await async_download_invoice(hass, coordinator, invoice)
+                    saved = await async_download_invoice(hass, coordinator, invoice, archive)
                 except ATSInvoiceDownloadError as err:
                     # The downloader raises only fixed, sanitized diagnostics.
                     # Never log a request URL, invoice identifier or traceback.
