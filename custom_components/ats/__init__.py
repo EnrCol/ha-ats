@@ -36,6 +36,7 @@ from .invoice_download import (
     _invoice_identity,
     _supply_code,
     ATSInvoiceDownloadError,
+    archive_supply_numbers,
     async_download_invoice,
     invoice_filename,
     nas_archive,
@@ -70,6 +71,7 @@ class ATSInvoicePDFView(HomeAssistantView):
         # belong to an ATS account currently loaded in this HA instance.
         matching_invoice = False
         matched_supply = None
+        matched_coordinator = None
         for coordinator in self._hass.data.get(DOMAIN, {}).values():
             for invoice in (coordinator.data or {}).get("invoices") or []:
                 if invoice.get("PdfExist") is not True:
@@ -81,15 +83,16 @@ class ATSInvoicePDFView(HomeAssistantView):
                 if invoice_number == number and str(invoice_year) == year:
                     matching_invoice = True
                     matched_supply = invoice_supply
+                    matched_coordinator = coordinator
                     break
             if matching_invoice:
                 break
-        if not matching_invoice:
+        if not matching_invoice or matched_coordinator is None:
             raise web.HTTPNotFound()
 
         try:
             archive = await nas_archive(self._hass)
-            if archive is not None and matched_supply not in (archive.supplies or ()):
+            if archive is not None and matched_supply not in archive_supply_numbers(matched_coordinator, archive):
                 archive = None  # make existing historic local copies readable without archiving them
             if archive is None:
                 filename = _PDF_ROOT / year / (number + ".pdf")
@@ -231,7 +234,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         except ATSInvoiceDownloadError as err:
             raise HomeAssistantError(str(err)) from None
         if archive is not None:
-            invoices = [invoice for invoice in invoices if _supply_code(invoice) in (archive.supplies or ())]
+            allowed = archive_supply_numbers(coordinator, archive)
+            invoices = [invoice for invoice in invoices if _supply_code(invoice) in allowed]
 
         if number:
             selected = [invoice for invoice in invoices if str(invoice.get("No") or "").strip() == number]

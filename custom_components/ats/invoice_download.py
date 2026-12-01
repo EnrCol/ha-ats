@@ -220,6 +220,20 @@ def _store_pdf(filename: Path, data: bytes) -> bool:
             os.unlink(temporary)
 
 
+def archive_supply_numbers(coordinator, archive: InvoiceArchive) -> set[str]:
+    """Resolve configured PODs (or SupplyNo) to invoice SupplyNo for active supplies only."""
+    configured = archive.supplies or frozenset()
+    numbers = set()
+    for supply in (coordinator.data or {}).get("supplies") or ():
+        if supply.get("Active") is not True:
+            continue
+        number = _supply_code(supply)
+        pod = str(supply.get("POD") or "").strip()
+        if number and (pod in configured or number in configured):
+            numbers.add(number)
+    return numbers
+
+
 async def nas_archive(hass: HomeAssistant) -> InvoiceArchive | None:
     try:
         config = Path(hass.config.path("archivio_bollette.json"))
@@ -246,7 +260,7 @@ async def async_download_invoice(
         raise ATSInvoiceDownloadError("PDF della fattura non disponibile sul portale ATS")
 
     number, supply, year = _invoice_identity(invoice)
-    if archive is not None and supply not in (archive.supplies or ()):
+    if archive is not None and supply not in archive_supply_numbers(coordinator, archive):
         raise ATSInvoiceDownloadError("Utenza esclusa dall’archiviazione ordinaria")
     destination = await invoice_filename(hass, archive, str(year), number)
     if await hass.async_add_executor_job(destination.is_file):

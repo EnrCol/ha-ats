@@ -16,7 +16,11 @@ import ats
 class FakeHass:
     def __init__(self, invoices, config_path):
         self.config = SimpleNamespace(path=config_path.joinpath)
-        self.data = {"ats": {"test_entry": SimpleNamespace(data={"invoices": invoices})}}
+        supplies = [
+            {"Active": True, "POD": "HOUSE_POD", "SupplyNo": "SUPPLY_1"},
+            {"Active": False, "POD": "HOUSE_POD", "SupplyNo": "OLD"},
+        ]
+        self.data = {"ats": {"test_entry": SimpleNamespace(data={"invoices": invoices, "supplies": supplies})}}
 
     async def async_add_executor_job(self, func, *args):
         return func(*args)
@@ -209,7 +213,7 @@ async def test_invoice_uses_nas_alias_only_for_configured_supply(tmp_path, monke
     existing = root / "storica.pdf"
     existing.write_bytes(b"%PDF-1.7 TEST")
     settings = tmp_path / "archivio_bollette.json"
-    settings.write_text(json.dumps({"ats": {"root": str(root), "supplies": ["SUPPLY_1"]}}))
+    settings.write_text(json.dumps({"ats": {"root": str(root), "supplies": ["HOUSE_POD"]}}))
     monkeypatch.setattr(invoice_archive, "_SHARE", share)
     monkeypatch.setattr(ats, "_PDF_ROOT", tmp_path / "legacy")
 
