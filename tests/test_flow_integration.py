@@ -6,20 +6,27 @@ from homeassistant.data_entry_flow import FlowResultType
 
 from custom_components.ats.const import (
     DOMAIN, CONF_BASE_URL, CONF_SUPPLY_PATH, CONF_INVOICE_PATH,
-    CONF_READING_PATH, CONF_COOKIE, CONF_SCAN_INTERVAL, DEFAULT_BASE_URL,
+    CONF_READING_PATH, CONF_COOKIE, CONF_SELECTED_SUPPLIES, DEFAULT_BASE_URL,
 )
 
 FAKE_AT = "00000000-1111-2222-3333-444444444444"
 
 
+@pytest.fixture(autouse=True)
+def patch_entry_setup(monkeypatch):
+    async def setup(hass, entry):
+        return True
+
+    monkeypatch.setattr("custom_components.ats.async_setup_entry", setup)
+
+
 @pytest.fixture
 def patch_validate(monkeypatch):
-    async def ok_login(session, base, u, p):
+    async def ok_login(username, password, *, supplies):
+        supplies.append({"SupplyNo": "TEST-1", "Active": True})
         return None
-    async def ok_discover(session, base):
-        return (FAKE_AT, "C1")
-    monkeypatch.setattr("custom_components.ats.config_flow.async_login", ok_login)
-    monkeypatch.setattr("custom_components.ats.config_flow.async_discover_identifiers", ok_discover)
+
+    monkeypatch.setattr("custom_components.ats.config_flow._validate_portal_credentials", ok_login)
 
 
 async def test_auto_flow_creates_entry(hass, patch_validate):
@@ -32,7 +39,6 @@ async def test_auto_flow_creates_entry(hass, patch_validate):
         {
             CONF_USERNAME: "user",
             CONF_PASSWORD: "pw",
-            CONF_SCAN_INTERVAL: 60,
         },
     )
     assert result["type"] == FlowResultType.CREATE_ENTRY
@@ -42,6 +48,7 @@ async def test_auto_flow_creates_entry(hass, patch_validate):
     assert entry.data[CONF_USERNAME] == "user"
     assert entry.data.get(CONF_SUPPLY_PATH, "") == ""
     assert entry.data.get(CONF_INVOICE_PATH, "") == ""
+    assert entry.data[CONF_SELECTED_SUPPLIES] == ["TEST-1"]
 
 
 async def test_second_entry_aborts(hass, patch_validate):
@@ -49,24 +56,24 @@ async def test_second_entry_aborts(hass, patch_validate):
     r = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
     await hass.config_entries.flow.async_configure(
         r["flow_id"],
-        {CONF_USERNAME: "u", CONF_PASSWORD: "p", CONF_SCAN_INTERVAL: 60},
+        {CONF_USERNAME: "u", CONF_PASSWORD: "p"},
     )
     # Second entry must abort (one instance)
     r2 = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
     r2 = await hass.config_entries.flow.async_configure(
         r2["flow_id"],
-        {CONF_USERNAME: "u", CONF_PASSWORD: "p", CONF_SCAN_INTERVAL: 60},
+        {CONF_USERNAME: "u", CONF_PASSWORD: "p"},
     )
     assert r2["type"] == FlowResultType.ABORT
 
 
-async def test_new_user_form_has_only_three_fields(hass):
+async def test_new_user_form_has_only_credentials(hass):
     result = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": config_entries.SOURCE_USER}
     )
     assert result["type"] == FlowResultType.FORM
     assert {field.schema for field in result["data_schema"].schema} == {
-        CONF_USERNAME, CONF_PASSWORD, CONF_SCAN_INTERVAL
+        CONF_USERNAME, CONF_PASSWORD
     }
 
 
@@ -93,3 +100,32 @@ async def test_coordinator_accepts_config_entry(hass):
     )
     assert c.mode == MODE_AUTO
     assert c.config_entry is entry
+
+
+async def test_multiple_active_supplies_can_be_selected(hass, monkeypatch):
+    async def discover(username, password, *, supplies):
+        supplies.extend([
+            {"SupplyNo": "TEST-1", "Active": True},
+            {"SupplyNo": "TEST-2", "Active": True},
+            {"SupplyNo": "OLD", "Active": False},
+        ])
+        return None
+
+    monkeypatch.setattr("custom_components.ats.config_flow._validate_portal_credentials", discover)
+    start = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    flow_id = start["flow_id"]
+    result = await hass.config_entries.flow.async_configure(
+        flow_id, {CONF_USERNAME: "user", CONF_PASSWORD: "pw"}
+    )
+    assert result["step_id"] == "supplies"
+    schema = result["data_schema"]
+    assert {option["value"] for option in next(iter(schema.schema.values())).config["options"]} == {
+        "TEST-1", "TEST-2"
+    }
+    result = await hass.config_entries.flow.async_configure(
+        flow_id, {CONF_SELECTED_SUPPLIES: ["TEST-2"]}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["result"].data[CONF_SELECTED_SUPPLIES] == ["TEST-2"]

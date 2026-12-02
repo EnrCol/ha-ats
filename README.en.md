@@ -8,7 +8,7 @@
 
 ## Features
 
-- **Minimal first-time configuration:** enter only your **ATS portal username**, **password**, and **polling interval** (default **60 minutes**, range 5–1440). ATS URL, session, customer code, supply IDs and API paths are discovered automatically. SPID/CIE login is not supported.
+- **Minimal first-time configuration:** enter your **ATS portal username and password**. The only active supply is selected automatically, or you can choose among multiple active supplies. Change the polling interval in options (default **60 minutes**, range 5–1440). SPID/CIE login is not supported.
 - **Session handling:** automatically logs in and renews expired sessions; Home Assistant can request reauthentication after invalid credentials without recreating the sensors. Network/portal errors are distinguished from password errors.
 - **Water supplies:** active and total supply counts, meter number, address, status, balance and other available supply details, including discontinued supplies.
 - **Invoice overview:** total/unpaid counts, total billed/paid/outstanding amounts, current-year total, billed water volume, most recent invoice status and next due date when applicable.
@@ -56,7 +56,7 @@ Invoice-year calculations use **issue date**, not billing-period dates. Paid inv
 2. Install **Alto Trevigiano Servizi (ATS)** version **v0.4.1** (the stable release, not an older beta).
 3. **Restart Home Assistant** to activate the custom integration.
 4. Open **Settings → Devices & services → Add integration → Alto Trevigiano Servizi**.
-5. Enter your **ATS portal username and password**; optionally change the **polling interval** (60 minutes by default).
+5. Enter your **ATS portal username and password**. If prompted, select the active supplies to connect.
 6. Check that the **ATS** device and its 19 sensors appear. You need credentials for the ATS customer portal, not SPID/CIE credentials.
 
 ### Manual installation

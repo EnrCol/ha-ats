@@ -118,6 +118,7 @@ def make_coordinator(hass, **kw):
     c.cookie = d["cookie"]
     c.username = d["username"]
     c.password = d["password"]
+    c._selected_supplies = set(d.get("selected_supplies", ()))
     c.mode = coord.decide_mode(d["username"], d["password"], d["supply_path"])
     c._authenticated = False
     c._session = None
@@ -159,6 +160,27 @@ class TestCoordinatorAuto(unittest.IsolatedAsyncioTestCase):
     async def test_mode_auto_selected(self):
         c = make_coordinator(self.hass)
         self.assertEqual(c.mode, coord.MODE_AUTO)
+
+    async def test_selected_supply_filters_all_data(self):
+        routes = {
+            "index.aspx": FakeResp(200, text=home_html(FAKE_AT)),
+            "supply-light": FakeResp(200, json_data=[
+                {**supply("TEST-1"), "MeterNo": "M1"},
+                {**supply("TEST-2"), "MeterNo": "M2"},
+            ]),
+            "/invoice/": FakeResp(200, json_data=[
+                {"No": "F1", "SupplyNo": ["TEST-1"]},
+                {"No": "F2", "SupplyNo": "TEST-2"},
+            ]),
+            "reading-base": FakeResp(200, json_data=[
+                {"MeterNo": "M1"}, {"MeterNo": "M2"}, {"SupplyNo": "TEST-1"},
+                {"SupplyNo": "TEST-2", "MeterNo": "M1"},
+            ]),
+        }
+        _, data = await self._run(routes, selected_supplies=["TEST-1"])
+        self.assertEqual(data["supply_numbers"], ["TEST-1"])
+        self.assertEqual([i["No"] for i in data["invoices"]], ["F1"])
+        self.assertEqual(data["readings"], [{"MeterNo": "M1"}, {"SupplyNo": "TEST-1"}])
 
     async def test_multiple_supplies(self):
         routes = {

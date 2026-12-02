@@ -12,6 +12,7 @@ from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
+from .const import CONF_SELECTED_SUPPLIES
 from .auth import (
     MODE_AUTO,
     MODE_COOKIE,
@@ -73,6 +74,22 @@ def extract_supply_numbers(supplies: list[dict]) -> list[str]:
     return numbers
 
 
+def is_active_supply(supply: dict) -> bool:
+    active = supply.get("Active")
+    if isinstance(active, bool):
+        return active
+    return str(supply.get("StateDescription", "")).strip().lower() == "attiva"
+
+
+def _linked_to_supply(record: dict, selected: set[str]) -> bool:
+    number = record.get("SupplyNo")
+    if isinstance(number, str):
+        return number.strip() in selected
+    if isinstance(number, (list, tuple)) and len(number) == 1:
+        return isinstance(number[0], str) and number[0].strip() in selected
+    return False
+
+
 class ATSCoordinator(DataUpdateCoordinator):
     def __init__(
         self,
@@ -94,6 +111,7 @@ class ATSCoordinator(DataUpdateCoordinator):
         self.cookie = cookie
         self.username = username
         self.password = password
+        self._selected_supplies = set(config_entry.data.get(CONF_SELECTED_SUPPLIES, ())) if config_entry else set()
 
         # Mode is decided once from the stored configuration.
         self.mode = decide_mode(username, password, supply_path)
@@ -222,11 +240,25 @@ class ATSCoordinator(DataUpdateCoordinator):
             raise UpdateFailed("ATS: errore inatteso durante l'aggiornamento") from None
 
         supplies = _as_list(supplies_payload)
+        invoices = _as_list(invoices_payload)
+        readings = _as_list(readings_payload)
+        if self._selected_supplies:
+            supplies = [s for s in supplies if _linked_to_supply(s, self._selected_supplies)]
+            invoices = [i for i in invoices if _linked_to_supply(i, self._selected_supplies)]
+            # Some readings only expose the meter. Use it only when the row has no supply identifier.
+            meters = {
+                str(s["MeterNo"]).strip() for s in supplies if s.get("MeterNo")
+            } - {""}
+            readings = [
+                r for r in readings
+                if _linked_to_supply(r, self._selected_supplies)
+                or (not r.get("SupplyNo") and str(r.get("MeterNo") or "").strip() in meters)
+            ]
         return {
             "supplies": supplies,
             "supply_numbers": extract_supply_numbers(supplies),
-            "invoices": _as_list(invoices_payload),
-            "readings": _as_list(readings_payload),
+            "invoices": invoices,
+            "readings": readings,
             "last_update": self.hass.loop.time(),
         }
 

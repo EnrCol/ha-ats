@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 import aiohttp
 
@@ -18,8 +18,12 @@ from .auth import (
     ATSLoginError,
     async_discover_identifiers,
     async_login,
+    build_supply_path,
 )
 from homeassistant.helpers.selector import (
+    SelectOptionDict,
+    SelectSelector,
+    SelectSelectorConfig,
     TextSelector,
     TextSelectorConfig,
     TextSelectorType,
@@ -31,6 +35,7 @@ from .const import (
     CONF_INVOICE_PATH,
     CONF_READING_PATH,
     CONF_SCAN_INTERVAL,
+    CONF_SELECTED_SUPPLIES,
     CONF_SUPPLY_PATH,
     DEFAULT_BASE_URL,
     DEFAULT_SCAN_INTERVAL,
@@ -38,6 +43,8 @@ from .const import (
     MAX_SCAN_INTERVAL,
     MIN_SCAN_INTERVAL,
 )
+
+from .coordinator import _as_list, extract_supply_numbers, is_active_supply
 
 
 _PASSWORD_FIELD = TextSelector(
@@ -86,7 +93,8 @@ def _validate_input(data: dict) -> str | None:
 
 
 async def _validate_portal_credentials(
-    username: str, password: str, *, discover: bool = False
+    username: str, password: str, *, discover: bool = False,
+    supplies: list[dict] | None = None,
 ) -> str | None:
     """Check credentials against ATS without logging or returning secrets.
 
@@ -98,14 +106,28 @@ async def _validate_portal_credentials(
             timeout=aiohttp.ClientTimeout(total=20)
         ) as session:
             await async_login(session, DEFAULT_BASE_URL, username, password)
-            if discover:
-                await async_discover_identifiers(session, DEFAULT_BASE_URL)
+            if discover or supplies is not None:
+                token, customer = await async_discover_identifiers(session, DEFAULT_BASE_URL)
+                if supplies is not None:
+                    url = urljoin(DEFAULT_BASE_URL, build_supply_path(token, customer))
+                    async with session.get(
+                        url,
+                        headers={
+                            "Accept": "application/json, text/plain, */*",
+                            "Referer": DEFAULT_BASE_URL + "/",
+                            "User-Agent": "HomeAssistant-ATS/0.4.0",
+                        },
+                        allow_redirects=False,
+                    ) as response:
+                        if response.status != 200:
+                            raise ATSDiscoveryError("Elenco utenze ATS non disponibile")
+                        supplies.extend(_as_list(await response.json(content_type=None)))
     except ATSInvalidCredentials:
         return "invalid_auth"
     except ATSDiscoveryError:
         # Subclass of ATSLoginError: must be caught before it.
         return "discovery_failed"
-    except (ATSLoginError, aiohttp.ClientError, TimeoutError):
+    except (ATSLoginError, aiohttp.ClientError, TimeoutError, ValueError):
         return "cannot_connect"
     return None
 
@@ -118,52 +140,72 @@ class ATSConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     async def async_step_user(self, user_input=None):
         errors = {}
         if user_input is not None:
-            # First setup uses only credentials and polling; ATS endpoints are
-            # discovered automatically and the HTTPS origin is fixed.
-            error = _validate_input({CONF_BASE_URL: DEFAULT_BASE_URL, **user_input})
-            if error:
-                errors["base"] = error
-            else:
-                username = (user_input.get(CONF_USERNAME) or "").strip()
-                password = user_input.get(CONF_PASSWORD) or ""
-                if username:
-                    auto = True
-                    error = await _validate_portal_credentials(
-                        username, password, discover=auto
-                    )
-                    if error:
-                        errors["base"] = error
-                if not errors:
-                    # One config entry per HA instance, preserving the legacy
-                    # unique ID until explicit multi-customer support exists.
-                    await self.async_set_unique_id("ats_portal")
-                    self._abort_if_unique_id_configured()
-                    return self.async_create_entry(
-                    title="Alto Trevigiano Servizi",
-                    data={
-                        CONF_BASE_URL: DEFAULT_BASE_URL,
-                        CONF_SUPPLY_PATH: "",
-                        CONF_INVOICE_PATH: "",
-                        CONF_READING_PATH: "",
-                        CONF_COOKIE: "",
-                        CONF_USERNAME: username,
-                        CONF_PASSWORD: password,
-                        CONF_SCAN_INTERVAL: int(
-                            user_input.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
-                        ),
-                    },
-                )
+            await self.async_set_unique_id("ats_portal")
+            self._abort_if_unique_id_configured()
+            username = (user_input.get(CONF_USERNAME) or "").strip()
+            password = user_input.get(CONF_PASSWORD) or ""
+            error = _validate_input({
+                CONF_BASE_URL: DEFAULT_BASE_URL,
+                CONF_USERNAME: username,
+                CONF_PASSWORD: password,
+            })
+            if error is None:
+                supplies: list[dict] = []
+                error = await _validate_portal_credentials(username, password, supplies=supplies)
+                if error is None:
+                    self._credentials = {CONF_USERNAME: username, CONF_PASSWORD: password}
+                    self._supply_options = {}
+                    for supply in supplies:
+                        numbers = extract_supply_numbers([supply])
+                        if is_active_supply(supply) and numbers:
+                            number = numbers[0]
+                            address = supply.get("SupplyFullAddress") or supply.get("Service")
+                            self._supply_options[number] = f"{address} ({number})" if address else number
+                    if len(self._supply_options) == 1:
+                        return self._create(list(self._supply_options))
+                    if self._supply_options:
+                        return await self.async_step_supplies()
+                    error = "no_active_supplies"
+            errors["base"] = error
 
         schema = vol.Schema({
             vol.Required(CONF_USERNAME): TextSelector(
                 TextSelectorConfig(autocomplete="username")
             ),
             vol.Required(CONF_PASSWORD): _PASSWORD_FIELD,
-            vol.Optional(CONF_SCAN_INTERVAL, default=DEFAULT_SCAN_INTERVAL): vol.All(
-                vol.Coerce(int), vol.Range(min=MIN_SCAN_INTERVAL, max=MAX_SCAN_INTERVAL)
-            ),
         })
         return self.async_show_form(step_id="user", data_schema=schema, errors=errors)
+
+    async def async_step_supplies(self, user_input=None):
+        errors = {}
+        if user_input is not None:
+            chosen = list(dict.fromkeys(user_input[CONF_SELECTED_SUPPLIES]))
+            if chosen and set(chosen) <= self._supply_options.keys():
+                return self._create(chosen)
+            errors["base"] = "invalid_supplies"
+        options = [
+            SelectOptionDict(value=number, label=label)
+            for number, label in self._supply_options.items()
+        ]
+        return self.async_show_form(
+            step_id="supplies",
+            data_schema=vol.Schema({
+                vol.Required(CONF_SELECTED_SUPPLIES): SelectSelector(
+                    SelectSelectorConfig(options=options, multiple=True)
+                ),
+            }),
+            errors=errors,
+        )
+
+    def _create(self, supplies: list[str]):
+        return self.async_create_entry(
+            title="Alto Trevigiano Servizi",
+            data={
+                CONF_BASE_URL: DEFAULT_BASE_URL,
+                **self._credentials,
+                CONF_SELECTED_SUPPLIES: supplies,
+            },
+        )
 
     async def async_step_reauth(self, entry_data: Mapping[str, object]):
         """Reauthenticate the existing ATS entry, never create a new one."""

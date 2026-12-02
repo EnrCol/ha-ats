@@ -3,11 +3,10 @@
     "step": {
       "user": {
         "title": "Alto Trevigiano Servizi",
-        "description": "Inserisci username e password dello Sportello Online ATS (non SPID/CIE). Cliente, utenze e percorsi API vengono rilevati automaticamente. Modifica solo l'intervallo se necessario.",
+        "description": "Inserisci username e password dello Sportello Online ATS. Home Assistant rileva le utenze attive dell’account.",
         "data": {
           "username": "Username ATS",
-          "password": "Password ATS",
-          "scan_interval": "Intervallo aggiornamento in minuti"
+          "password": "Password ATS"
         }
       },
       "reauth_confirm": {
@@ -15,6 +14,13 @@
         "description": "La password dello Sportello Online ATS non è più accettata. Inserisci la password aggiornata per lo stesso username.",
         "data": {
           "password": "Nuova password ATS"
+        }
+      },
+      "supplies": {
+        "title": "Scegli le utenze ATS",
+        "description": "Seleziona le utenze attive da collegare a Home Assistant.",
+        "data": {
+          "selected_supplies": "Utenze attive"
         }
       }
     },
@@ -27,7 +33,9 @@
       "invalid_interval": "Imposta un intervallo tra 5 e 1440 minuti.",
       "invalid_auth": "Username o password ATS non accettati.",
       "cannot_connect": "Impossibile verificare l'accesso ATS. Riprovare più tardi.",
-      "discovery_failed": "Accesso riuscito ma non è stato possibile rilevare cliente e forniture automaticamente. Riprova o usa la modalità manuale."
+      "discovery_failed": "Accesso riuscito ma non è stato possibile rilevare cliente e forniture automaticamente. Riprova o usa la modalità manuale.",
+      "no_active_supplies": "Nessuna utenza attiva disponibile per questo account.",
+      "invalid_supplies": "Seleziona almeno una delle utenze elencate."
     },
     "abort": {
       "already_configured": "L'integrazione ATS è già configurata.",

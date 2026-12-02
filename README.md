@@ -8,7 +8,7 @@ La **v0.4.0 è la prima release stabile del fork [EnrCol/ha-ats](https://github.
 
 ## Funzionalità
 
-- **Primo accesso semplificato:** soltanto username ATS, password ATS e intervallo di aggiornamento. URL HTTPS del portale, cliente, token, forniture ed endpoint API sono individuati automaticamente.
+- **Primo accesso semplificato:** inserisci username e password ATS. Con una sola utenza attiva il collegamento è automatico; con più utenze attive scegli quali collegare. L’intervallo di aggiornamento si cambia nelle opzioni (predefinito: 60 minuti).
 - **Sessione e riautenticazione:** rinnovo del login quando ATS rifiuta la sessione; se la password non è più valida, Home Assistant richiede quella aggiornata senza ricreare le entità.
 - **Forniture idriche:** conteggio utenze totali e attive, dettagli di forniture anche cessate, contatore, stato, indirizzo e informazioni rese disponibili dal portale.
 - **Fatture e pagamenti:** numero totale, fatture non pagate, importi fatturati/pagati/residui, stato dell'ultima fattura, prossima scadenza quando esiste, consumo fatturato e totale dell'anno corrente.
@@ -60,7 +60,7 @@ La previsione dei consumi usa la differenza delle ultime due letture validate pe
 2. Installa **Alto Trevigiano Servizi (ATS)** nella versione **v0.4.1**, non una vecchia beta.
 3. **Riavvia Home Assistant** per caricare il codice dell'integrazione.
 4. Apri **Impostazioni → Dispositivi e servizi → Aggiungi integrazione → Alto Trevigiano Servizi**.
-5. Inserisci **Username ATS**, **Password ATS** e, se desiderato, **Intervallo aggiornamento** (default **60 minuti**, consentiti **5–1440**). Non servono URL, cookie o percorsi API.
+5. Inserisci **Username ATS** e **Password ATS**. Se richiesto, scegli le utenze attive da collegare.
 6. Attendi la creazione del dispositivo **ATS** e dei sensori. Le credenziali sono quelle dello **Sportello Online ATS**, non SPID/CIE.
 
 ### Installazione manuale
