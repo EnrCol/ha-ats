@@ -1,10 +1,10 @@
 # Alto Trevigiano Servizi (ATS) per Home Assistant
 
-[Italiano](README.md) · [English](README.en.md) · [Release v0.4.1](https://github.com/EnrCol/ha-ats/releases/tag/v0.4.1)
+[Italiano](README.md) · [English](README.en.md) · [Release v0.4.2](https://github.com/EnrCol/ha-ats/releases/tag/v0.4.2)
 
 **Integrazione non ufficiale** per leggere forniture idriche, fatture e letture dallo [Sportello Online Alto Trevigiano Servizi](https://sgc.altotrevigianoservizi.it/) direttamente in Home Assistant. Non è affiliata, approvata o supportata da ATS. Il portale può modificare le proprie API in qualsiasi momento.
 
-La **v0.4.0 è la prima release stabile del fork [EnrCol/ha-ats](https://github.com/EnrCol/ha-ats)**, sviluppata a partire dal progetto di [Manu-Nat](https://github.com/Manu-Nat/ats-ha). **La v0.4.1 è una release di manutenzione:** il manutentore corrente indicato a Home Assistant è **[@EnrCol](https://github.com/EnrCol)**, mentre la paternità originale, il copyright e la licenza MIT di Manu-Nat restano invariati. È stata collaudata su Home Assistant TEST Core **2026.11.0** con login reale, 19 sensori, 22 fatture, download e visualizzazione dei PDF, anche senza Browser Mod. È una release stabile del progetto, **non una certificazione ufficiale Home Assistant/ATS**.
+La **v0.4.2 è la versione stabile del fork [EnrCol/ha-ats](https://github.com/EnrCol/ha-ats)**, basato sul lavoro originale di [Manu-Nat](https://github.com/Manu-Nat/ats-ha). Il manutentore del fork è **[@EnrCol](https://github.com/EnrCol)**. Restano invariati paternità originale, copyright e licenza MIT.
 
 ## Funzionalità
 
@@ -52,12 +52,12 @@ Lo storico `riepilogo_annuale` e il totale dell'anno corrente usano la **data di
 
 La previsione dei consumi usa la differenza delle ultime due letture validate per contatore, divisa per i giorni trascorsi e moltiplicata per 365. Non è una misura in tempo reale. Per contatori attivi senza due letture valide, restituisce `unknown`. I valori in m³ sono suggeriti senza decimali solo a livello di visualizzazione: la precisione numerica viene conservata.
 
-## Installazione v0.4.1
+## Installazione v0.4.2
 
 ### Marketplace / HACS (consigliato)
 
 1. Apri il **Marketplace** di Home Assistant (o HACS, se presente). Aggiungi `EnrCol/ha-ats` fra i repository personalizzati, categoria **Integrazione**.
-2. Installa **Alto Trevigiano Servizi (ATS)** nella versione **v0.4.1**, non una vecchia beta.
+2. Installa **Alto Trevigiano Servizi (ATS)** nella versione **v0.4.2**, non una vecchia beta.
 3. **Riavvia Home Assistant** per caricare il codice dell'integrazione.
 4. Apri **Impostazioni → Dispositivi e servizi → Aggiungi integrazione → Alto Trevigiano Servizi**.
 5. Inserisci **Username ATS** e **Password ATS**. Se richiesto, scegli le utenze attive da collegare.
@@ -65,7 +65,7 @@ La previsione dei consumi usa la differenza delle ultime due letture validate pe
 
 ### Installazione manuale
 
-Scarica il [pacchetto della release v0.4.1](https://github.com/EnrCol/ha-ats/archive/refs/tags/v0.4.1.zip). Copia **l'intera cartella** `custom_components/ats/` in `/config/custom_components/ats/`, **compresa `www/`**. Riavvia Home Assistant e completa la configurazione tramite l'interfaccia. Non copiare credenziali o file `.storage` da altre installazioni.
+Scarica il [pacchetto della release v0.4.2](https://github.com/EnrCol/ha-ats/archive/refs/tags/v0.4.2.zip). Copia **l'intera cartella** `custom_components/ats/` in `/config/custom_components/ats/`, **compresa `www/`**. Riavvia Home Assistant e completa la configurazione tramite l'interfaccia. Non copiare credenziali o file `.storage` da altre installazioni.
 
 Le impostazioni manuali legacy di una configurazione già presente (cookie, URL e percorsi API) restano disponibili nelle **opzioni dell'integrazione** per compatibilità. Non vengono richieste durante un primo avvio nuovo.
 
@@ -93,8 +93,8 @@ Dopo la prima installazione o un aggiornamento, esegui un refresh completo della
 ### PDF: download, archivio e visualizzazione
 
 1. Premi **Scarica fatture ATS mancanti** nella card completa oppure esegui l'azione `ats.download_invoices`.
-2. L'azione, senza parametri, scarica i PDF disponibili sul portale che non sono ancora nell'archivio locale; con `invoice_number` permette di richiedere una singola fattura.
-3. I documenti sono salvati in `/media/ats/fatture/ANNO/NUMERO.pdf`. I file già esistenti non vengono sovrascritti. **Non è previsto il download automatico a ogni aggiornamento dei sensori.**
+2. L'azione, senza parametri, scarica i PDF disponibili sul portale che non sono ancora nell'archivio configurato; con `invoice_number` permette di richiedere una singola fattura.
+3. Di default i documenti sono salvati in `/media/ats/fatture/ANNO/NUMERO.pdf`. I file già esistenti non vengono sovrascritti. **Non è previsto il download automatico a ogni aggiornamento dei sensori.**
 4. Nello storico apri un documento con **Apri PDF** oppure usa **Scarica PDF** per salvarlo sul dispositivo.
 
 Il viewer usa PDF.js caricato dalla CDN `cdnjs.cloudflare.com` alla prima apertura (serve accesso Internet a tale host). **I dati PDF non sono inviati alla CDN**. Se la CDN non è disponibile, la funzione **Scarica PDF** continua a funzionare.
@@ -102,6 +102,23 @@ Il viewer usa PDF.js caricato dalla CDN `cdnjs.cloudflare.com` alla prima apertu
 L'API `GET /api/ats/invoice/{year}/{number}` richiede autenticazione Home Assistant, convalida anno/numero e serve solo fatture conosciute, presenti nell'archivio. I PDF **non** sono pubblicati in `/local` o `/config/www`. La presenza del flag `pdf_disponibile` nel sensore indica disponibilità sul **portale ATS**, non prova che il file sia stato già scaricato localmente.
 
 **Home Assistant Container:** rendi persistente `/media` e includila nei backup se vuoi conservare i PDF locali. La cartella `/config` deve essere persistente per conservare configurazione e integrazione.
+
+### Archivio PDF su NAS facoltativo
+
+1. Monta una condivisione NAS scrivibile sotto `/share`, per esempio `/share/ATS`, e rendila visibile a Home Assistant.
+2. Crea nella radice della condivisione un file `.ha-invoice-archive` con il solo testo `ats`.
+3. Crea o aggiorna `archivio_bollette.json` nella directory di configurazione di Home Assistant, preservando eventuali sezioni di altre integrazioni.
+
+```json
+{
+  "ats": {
+    "root": "/share/ATS",
+    "supplies": ["POD_UTENZA_ATTIVA"]
+  }
+}
+```
+
+Sostituisci il segnaposto con il POD o il numero fornitura di ciascuna utenza attiva da archiviare. I nuovi PDF vengono salvati come `ANNO/NUMERO.pdf` nella condivisione configurata. I PDF locali già presenti restano al loro posto. Se il NAS configurato o il file di controllo non sono disponibili, l’integrazione segnala un errore di archiviazione. Proteggi la condivisione e i backup con permessi coerenti con l’accesso alle fatture.
 
 ## Privacy: sensori, Recorder, PDF e backup
 
@@ -122,9 +139,9 @@ I file `/media/ats/fatture/ANNO/NUMERO.pdf` contengono potenzialmente **nome, in
 
 ## Verifiche, aggiornamenti e assistenza
 
-Sulla beta.8 alla base della release sono passati **133 test Python, 3 subtest, 6 test JavaScript**, più le verifiche di sintassi, Hassfest e HACS. Il collaudo su TEST ha confermato login, 19 sensori con `ats_metric`, 22 fatture, dashboard senza `entity_id` fissi, download PDF e visualizzazione nella card senza Browser Mod. I dati sono esempi del **collaudo**, non fatture o credenziali incluse nel repository.
+Il collaudo con account reale della v0.4.2-beta.1 su Home Assistant Test ha verificato accesso con username e password, un’utenza attiva, 19 sensori, 23 fatture e aggiornamenti orari riusciti. Il codice di archiviazione NAS è stato verificato con 23 PDF reali, apertura autenticata e un secondo passaggio senza riscritture. Gli esempi di card e dashboard sono inclusi.
 
-- [Note di rilascio v0.4.1](docs/releases/v0.4.1.md) · [Storico v0.4.0](docs/releases/v0.4.0.md)
+- [Note di rilascio v0.4.2](docs/releases/v0.4.2.md) · [Storico v0.4.0](docs/releases/v0.4.0.md)
 - [Checklist di installazione e test](docs/test-ha-clean.md)
 - [Migrazione template data/consumi](docs/dashboard-energia-ats-beta5.md)
 - [Problemi e richieste](https://github.com/EnrCol/ha-ats/issues)

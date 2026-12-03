@@ -1,10 +1,10 @@
 # Alto Trevigiano Servizi (ATS) for Home Assistant
 
-[Italiano](README.md) · English · [Stable v0.4.1](https://github.com/EnrCol/ha-ats/releases/tag/v0.4.1)
+[Italiano](README.md) · English · [Stable v0.4.2](https://github.com/EnrCol/ha-ats/releases/tag/v0.4.2)
 
 **Unofficial integration** that brings water supplies, invoices, payments and meter readings from the [Alto Trevigiano Servizi customer portal](https://sgc.altotrevigianoservizi.it/) into Home Assistant. This project is **not** affiliated with, approved by, or supported by ATS. Portal changes can affect the integration.
 
-**v0.4.0 was the first stable release of the [EnrCol/ha-ats fork](https://github.com/EnrCol/ha-ats)**, based on the original work by [Manu-Nat](https://github.com/Manu-Nat/ats-ha). **v0.4.1 is a maintenance release:** the current maintainer displayed by Home Assistant is **[@EnrCol](https://github.com/EnrCol)**. Manu-Nat's original authorship, MIT copyright and license remain unchanged. It was functionally tested on Home Assistant TEST Core **2026.11.0**, with real ATS login, 19 sensors, 22 invoices, private PDF downloads, and the built-in Lovelace viewer. “Stable” indicates this project's release status, **not** official Home Assistant/ATS certification.
+**v0.4.2 is the current stable release of the [EnrCol/ha-ats fork](https://github.com/EnrCol/ha-ats)**, based on the original work by [Manu-Nat](https://github.com/Manu-Nat/ats-ha). **[@EnrCol](https://github.com/EnrCol)** maintains the fork. The original authorship, MIT copyright and license are preserved.
 
 ## Features
 
@@ -48,12 +48,12 @@ Home Assistant may prefix or rename actual `entity_id` values based on the devic
 
 Invoice-year calculations use **issue date**, not billing-period dates. Paid invoices take precedence over potentially inconsistent raw `ToPay` flags. No data is invented for fields the portal does not provide. Forecasts are historical projections, not real-time usage measurements; the supplied m³ precision is retained even when HA suggests a no-decimal display.
 
-## Install v0.4.1
+## Install v0.4.2
 
 ### Marketplace / HACS (recommended)
 
 1. In the Home Assistant **Marketplace** or HACS, add the custom repository `EnrCol/ha-ats`, category **Integration**.
-2. Install **Alto Trevigiano Servizi (ATS)** version **v0.4.1** (the stable release, not an older beta).
+2. Install **Alto Trevigiano Servizi (ATS)** version **v0.4.2** (the stable release, not an older beta).
 3. **Restart Home Assistant** to activate the custom integration.
 4. Open **Settings → Devices & services → Add integration → Alto Trevigiano Servizi**.
 5. Enter your **ATS portal username and password**. If prompted, select the active supplies to connect.
@@ -61,7 +61,7 @@ Invoice-year calculations use **issue date**, not billing-period dates. Paid inv
 
 ### Manual installation
 
-Download the [v0.4.1 source archive](https://github.com/EnrCol/ha-ats/archive/refs/tags/v0.4.1.zip), copy the complete `custom_components/ats/` directory (including `www/`) into `/config/custom_components/ats/`, restart HA, and complete the integration flow. Keep `/config` persistent. Do **not** copy config entries, passwords or invoice files from another installation.
+Download the [v0.4.2 source archive](https://github.com/EnrCol/ha-ats/archive/refs/tags/v0.4.2.zip), copy the complete `custom_components/ats/` directory (including `www/`) into `/config/custom_components/ats/`, restart HA, and complete the integration flow. Keep `/config` persistent. Do **not** copy config entries, passwords or invoice files from another installation.
 
 Existing legacy setups retain advanced options for cookie, HTTPS origin and API paths. Those fields are not shown in the first-run wizard.
 
@@ -90,14 +90,31 @@ On first installation or update, hard-refresh the browser or restart the Compani
 
 1. Use the **Scarica fatture ATS mancanti** button in the complete card, or call `ats.download_invoices`.
 2. With no arguments, it downloads missing available invoices; optionally pass `invoice_number` for a specific document.
-3. Files are saved under `/media/ats/fatture/YEAR/INVOICE_NUMBER.pdf`. Existing files are not overwritten. PDFs are downloaded **on demand**, not during ordinary sensor polling.
+3. By default, files are saved under `/media/ats/fatture/YEAR/INVOICE_NUMBER.pdf`. Existing files are not overwritten. PDFs are downloaded **on demand**, not during ordinary sensor polling.
 4. In the invoice history select **Apri PDF** to display a document in HA, or **Scarica PDF** to save it on the device.
 
 PDF.js loads from `cdnjs.cloudflare.com` when opening a PDF. The browser/WebView needs network access to that CDN; the invoice contents themselves **are not sent to the CDN**. If PDF.js cannot load, the **Scarica PDF** button still provides a download.
 
-The `GET /api/ats/invoice/{year}/{number}` endpoint requires HA authentication and validates that an invoice is known and locally archived. The files are **not** served from public `/local` or `/config/www` paths. The `pdf_disponibile` attribute indicates availability at the **ATS portal**, not guaranteed prior local download.
+The `GET /api/ats/invoice/{year}/{number}` endpoint requires HA authentication and validates that an invoice is known and present in the configured archive. The files are **not** served from public `/local` or `/config/www` paths. The `pdf_disponibile` attribute indicates availability at the **ATS portal**, not guaranteed prior local download.
 
 For Home Assistant Container, persist `/media` if you need PDFs to survive redeployment and include it in an appropriately protected backup.
+
+### Optional NAS archive
+
+1. Mount a writable NAS share below `/share`, for example `/share/ATS`, and make it visible to Home Assistant.
+2. Create `.ha-invoice-archive` at the root of the share with the single line `ats`.
+3. Create or update `archivio_bollette.json` in the Home Assistant configuration directory. Preserve sections for other integrations.
+
+```json
+{
+  "ats": {
+    "root": "/share/ATS",
+    "supplies": ["YOUR_ACTIVE_POD"]
+  }
+}
+```
+
+Replace the placeholder with the POD or supply number of each active supply you want to archive. New files are stored under `YEAR/INVOICE_NUMBER.pdf` in the selected share. Existing local files stay in place. If the configured share or marker is unavailable, the integration reports a storage error. Set NAS permissions and backups for the users authorized to access the invoices.
 
 ## Privacy: Recorder, documents and backups
 
@@ -119,9 +136,9 @@ The private local PDF directory `/media/ats/fatture/` may contain **full persona
 
 ## Verification and support
 
-The beta.8 foundation passed **133 Python tests, 3 subtests and 6 JavaScript tests**, plus syntax, Hassfest and HACS checks. The live-account TEST run verified the login, 19 ATS metrics, 22 invoices, portable sample YAML and the authenticated PDF viewer **without Browser Mod**. These counts describe the test account, **not content bundled in the repository**.
+The v0.4.2-beta.1 live-account test on Home Assistant Test verified username/password setup, one active supply, 19 sensors, 23 invoices and successful hourly updates. The NAS archive code was tested with 23 real PDFs, authenticated retrieval and a second pass without duplicate writes. The repository includes portable card and dashboard examples.
 
-- [v0.4.1 release notes](docs/releases/v0.4.1.md) · [v0.4.0 history](docs/releases/v0.4.0.md)
+- [v0.4.2 release notes](docs/releases/v0.4.2.md) · [v0.4.0 history](docs/releases/v0.4.0.md)
 - [Clean-install verification checklist](docs/test-ha-clean.md)
 - [Energy dashboard date/consumption migration](docs/dashboard-energia-ats-beta5.md)
 - [Report issues](https://github.com/EnrCol/ha-ats/issues)
