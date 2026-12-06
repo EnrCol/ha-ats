@@ -224,3 +224,48 @@ async def test_invoice_uses_nas_alias_only_for_configured_supply(tmp_path, monke
     historic = ats.ATSInvoicePDFView(FakeHass([{**invoice(), "SupplyNo": ["OLD"]}], tmp_path))
     with pytest.raises(web.HTTPNotFound):
         await historic.get(None, "2026", "INV_1")
+
+
+def test_nas_relative_name_uses_issue_date():
+    from datetime import datetime
+
+    from ats.invoice_download import nas_relative_name
+
+    assert (
+        nas_relative_name("2026", "61202600830304", datetime(2026, 5, 19))
+        == "2026/2026-05-19-bolletta-acqua-ats-61202600830304.pdf"
+    )
+    assert nas_relative_name("2026", "INV_1", None) == "2026/INV_1.pdf"
+
+
+async def test_invoice_view_reads_new_nas_name(tmp_path, monkeypatch):
+    from ats import invoice_archive
+
+    share = tmp_path / "share"
+    root = share / "ATS"
+    (root / "2026").mkdir(parents=True)
+    (root / ".ha-invoice-archive").write_text("ats\n")
+    (root / "2026" / "2026-05-19-bolletta-acqua-ats-INV_1.pdf").write_bytes(b"%PDF-1.7 NEW")
+    settings = tmp_path / "archivio_bollette.json"
+    settings.write_text(json.dumps({"ats": {"root": str(root), "supplies": ["HOUSE_POD"]}}))
+    monkeypatch.setattr(invoice_archive, "_SHARE", share)
+
+    response = await ats.ATSInvoicePDFView(FakeHass([invoice()], tmp_path)).get(None, "2026", "INV_1")
+    assert isinstance(response, web.FileResponse)
+    assert response._path.name == "2026-05-19-bolletta-acqua-ats-INV_1.pdf"
+
+
+async def test_invoice_view_falls_back_to_legacy_nas_name(tmp_path, monkeypatch):
+    from ats import invoice_archive
+
+    share = tmp_path / "share"
+    root = share / "ATS"
+    (root / "2026").mkdir(parents=True)
+    (root / ".ha-invoice-archive").write_text("ats\n")
+    (root / "2026" / "INV_1.pdf").write_bytes(b"%PDF-1.7 OLD")
+    settings = tmp_path / "archivio_bollette.json"
+    settings.write_text(json.dumps({"ats": {"root": str(root), "supplies": ["HOUSE_POD"]}}))
+    monkeypatch.setattr(invoice_archive, "_SHARE", share)
+
+    response = await ats.ATSInvoicePDFView(FakeHass([invoice()], tmp_path)).get(None, "2026", "INV_1")
+    assert response._path.name == "INV_1.pdf"
