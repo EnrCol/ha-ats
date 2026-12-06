@@ -39,6 +39,7 @@ from .invoice_download import (
     archive_supply_numbers,
     async_download_invoice,
     invoice_filename,
+    invoice_issued,
     nas_archive,
 )
 
@@ -72,6 +73,7 @@ class ATSInvoicePDFView(HomeAssistantView):
         matching_invoice = False
         matched_supply = None
         matched_coordinator = None
+        matched_issued = None
         for coordinator in self._hass.data.get(DOMAIN, {}).values():
             for invoice in (coordinator.data or {}).get("invoices") or []:
                 if invoice.get("PdfExist") is not True:
@@ -82,6 +84,7 @@ class ATSInvoicePDFView(HomeAssistantView):
                     continue
                 if invoice_number == number and str(invoice_year) == year:
                     matching_invoice = True
+                    matched_issued = invoice_issued(invoice)
                     matched_supply = invoice_supply
                     matched_coordinator = coordinator
                     break
@@ -97,7 +100,7 @@ class ATSInvoicePDFView(HomeAssistantView):
             if archive is None:
                 filename = _PDF_ROOT / year / (number + ".pdf")
             else:
-                filename = await invoice_filename(self._hass, archive, year, number)
+                filename = await invoice_filename(self._hass, archive, year, number, matched_issued)
         except ATSInvoiceDownloadError as err:
             raise web.HTTPServiceUnavailable(text=str(err)) from None
         root = archive.root if archive else _PDF_ROOT

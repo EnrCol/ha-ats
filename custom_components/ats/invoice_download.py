@@ -55,13 +55,8 @@ def _supply_code(invoice: dict) -> str:
     return ""
 
 
-def _invoice_identity(invoice: dict) -> tuple[str, str, int]:
-    """Use invoice.No, not invoice.Id; accept only safe path components."""
-    number = str(invoice.get("No") or "").strip()
-    supply = _supply_code(invoice)
-    if not _SAFE_NAME.fullmatch(number) or not _SAFE_NAME.fullmatch(supply):
-        raise ATSInvoiceDownloadError("Identificativi della fattura ATS mancanti o non validi")
-
+def invoice_issued(invoice: dict) -> datetime | None:
+    """EmissionDate as datetime (ISO, DD-MM-YYYY or DD/MM/YYYY), None if missing or unreadable."""
     issued = invoice.get("EmissionDate")
     if isinstance(issued, datetime):
         parsed = issued
@@ -79,6 +74,17 @@ def _invoice_identity(invoice: dict) -> tuple[str, str, int]:
                     continue
     else:
         parsed = None
+    return parsed
+
+
+def _invoice_identity(invoice: dict) -> tuple[str, str, int]:
+    """Use invoice.No, not invoice.Id; accept only safe path components."""
+    number = str(invoice.get("No") or "").strip()
+    supply = _supply_code(invoice)
+    if not _SAFE_NAME.fullmatch(number) or not _SAFE_NAME.fullmatch(supply):
+        raise ATSInvoiceDownloadError("Identificativi della fattura ATS mancanti o non validi")
+
+    parsed = invoice_issued(invoice)
     if parsed is None or not 2000 <= parsed.year <= 2100:
         raise ATSInvoiceDownloadError("Data di emissione fattura ATS non valida")
     return number, supply, parsed.year
@@ -242,12 +248,31 @@ async def nas_archive(hass: HomeAssistant) -> InvoiceArchive | None:
         raise ATSInvoiceDownloadError(str(err)) from None
 
 
-async def invoice_filename(hass: HomeAssistant, archive: InvoiceArchive | None, year: str, number: str) -> Path:
-    relative = f"{year}/{number}.pdf"
+def nas_relative_name(year: str, number: str, issued: datetime | None) -> str:
+    """NAS name, as for the other utilities: ANNO/AAAA-MM-GG-bolletta-acqua-ats-<numero>.pdf."""
+    if issued is None:
+        return f"{year}/{number}.pdf"
+    return f"{year}/{issued.date().isoformat()}-bolletta-acqua-ats-{number}.pdf"
+
+
+async def invoice_filename(
+    hass: HomeAssistant, archive: InvoiceArchive | None, year: str, number: str, issued: datetime | None = None
+) -> Path:
     if archive is None:
-        return _PDF_ROOT / relative
+        return _PDF_ROOT / f"{year}/{number}.pdf"
+    relative = nas_relative_name(year, number, issued)
+    legacy = f"{year}/{number}.pdf"
+
+    def _resolve() -> Path:
+        # Files archived before 0.4.3 keep working until they are renamed.
+        current = archive.filename(relative)
+        if relative == legacy or current.is_file():
+            return current
+        old = archive.filename(legacy)
+        return old if old.is_file() else current
+
     try:
-        return await hass.async_add_executor_job(archive.filename, relative)
+        return await hass.async_add_executor_job(_resolve)
     except InvoiceArchiveUnavailable as err:
         raise ATSInvoiceDownloadError(str(err)) from None
 
@@ -262,7 +287,7 @@ async def async_download_invoice(
     number, supply, year = _invoice_identity(invoice)
     if archive is not None and supply not in archive_supply_numbers(coordinator, archive):
         raise ATSInvoiceDownloadError("Utenza esclusa dall’archiviazione ordinaria")
-    destination = await invoice_filename(hass, archive, str(year), number)
+    destination = await invoice_filename(hass, archive, str(year), number, invoice_issued(invoice))
     if await hass.async_add_executor_job(destination.is_file):
         return False
 
