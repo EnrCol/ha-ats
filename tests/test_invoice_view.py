@@ -13,6 +13,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "custom_components"
 import ats
 
 
+class FakeServices:
+    def __init__(self):
+        self.registered = {}
+
+    def async_register(self, domain, service, handler, schema=None):
+        self.registered[(domain, service)] = handler
+
+
 class FakeHass:
     def __init__(self, invoices, config_path):
         self.config = SimpleNamespace(path=config_path.joinpath)
@@ -106,7 +114,7 @@ async def test_clean_install_registers_lovelace_resource():
     collection.async_items.return_value = []
     collection.async_create_item = AsyncMock(return_value={"id": "resource1"})
     hass = SimpleNamespace(
-        http=HTTP(), data={ats.LOVELACE_DATA: SimpleNamespace(resources=collection)}
+        http=HTTP(), services=FakeServices(), data={ats.LOVELACE_DATA: SimpleNamespace(resources=collection)}
     )
     original = ats.add_extra_js_url
     ats.add_extra_js_url = lambda hass, url: fallback.append(url)
@@ -142,7 +150,7 @@ async def test_lovelace_resource_idempotent():
     }]
     collection.async_create_item = AsyncMock()
     hass = SimpleNamespace(
-        http=HTTP(), data={ats.LOVELACE_DATA: SimpleNamespace(resources=collection)}
+        http=HTTP(), services=FakeServices(), data={ats.LOVELACE_DATA: SimpleNamespace(resources=collection)}
     )
     assert await ats.async_setup(hass, {})
     collection.async_create_item.assert_not_awaited()
@@ -169,7 +177,7 @@ async def test_lovelace_resource_updated_on_version_upgrade():
     collection.async_create_item = AsyncMock()
     collection.async_update_item = AsyncMock()
     hass = SimpleNamespace(
-        http=HTTP(), data={ats.LOVELACE_DATA: SimpleNamespace(resources=collection)}
+        http=HTTP(), services=FakeServices(), data={ats.LOVELACE_DATA: SimpleNamespace(resources=collection)}
     )
     assert await ats.async_setup(hass, {})
     collection.async_create_item.assert_not_awaited()
@@ -189,7 +197,7 @@ async def test_yaml_lovelace_fallback_registers_frontend_module():
         def register_view(self, view):
             pass
     hass = SimpleNamespace(
-        http=HTTP(), data={ats.LOVELACE_DATA: SimpleNamespace(resources=object())}
+        http=HTTP(), services=FakeServices(), data={ats.LOVELACE_DATA: SimpleNamespace(resources=object())}
     )
     urls = []
     original = ats.add_extra_js_url
@@ -269,3 +277,26 @@ async def test_invoice_view_falls_back_to_legacy_nas_name(tmp_path, monkeypatch)
 
     response = await ats.ATSInvoicePDFView(FakeHass([invoice()], tmp_path)).get(None, "2026", "INV_1")
     assert response._path.name == "INV_1.pdf"
+
+
+async def test_download_action_is_registered_once_at_setup_and_fails_cleanly_before_the_account():
+    """Registered in async_setup: an automation never meets an unknown action while setup retries."""
+    from homeassistant.exceptions import HomeAssistantError
+
+    class HTTP:
+        async def async_register_static_paths(self, paths):
+            pass
+
+        def register_view(self, view):
+            pass
+
+    hass = SimpleNamespace(http=HTTP(), services=FakeServices(), data={ats.LOVELACE_DATA: SimpleNamespace(resources=object())})
+    original = ats.add_extra_js_url
+    ats.add_extra_js_url = lambda hass, url: None
+    try:
+        assert await ats.async_setup(hass, {})
+    finally:
+        ats.add_extra_js_url = original
+    handler = hass.services.registered[("ats", "download_invoices")]
+    with pytest.raises(HomeAssistantError, match="non ancora caricato"):
+        await handler(SimpleNamespace(data={}))
