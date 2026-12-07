@@ -44,6 +44,7 @@ from .invoice_download import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+_DOWNLOAD_LOCK = f"{DOMAIN}_download_lock"
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
@@ -126,6 +127,70 @@ class ATSInvoicePDFView(HomeAssistantView):
         )
 
 
+async def _async_download_for(hass: HomeAssistant, coordinator, number: str, download_lock: asyncio.Lock) -> None:
+    invoices = (coordinator.data or {}).get("invoices") or []
+
+    try:
+        archive = await nas_archive(hass)
+    except ATSInvoiceDownloadError as err:
+        raise HomeAssistantError(str(err)) from None
+    if archive is not None:
+        allowed = archive_supply_numbers(coordinator, archive)
+        invoices = [invoice for invoice in invoices if _supply_code(invoice) in allowed]
+
+    if number:
+        selected = [invoice for invoice in invoices if str(invoice.get("No") or "").strip() == number]
+        if not selected:
+            raise HomeAssistantError("ATS: numero fattura non trovato")
+    else:
+        selected = [invoice for invoice in invoices if invoice.get("PdfExist") is True]
+        if not selected:
+            raise HomeAssistantError("ATS: nessuna fattura PDF disponibile")
+
+    saved_count = 0
+    skipped_count = 0
+    error_count = 0
+    async with download_lock:
+        for invoice in selected:
+            try:
+                saved = await async_download_invoice(hass, coordinator, invoice, archive)
+            except ATSInvoiceDownloadError as err:
+                # The downloader raises only fixed, sanitized diagnostics.
+                # Never log a request URL, invoice identifier or traceback.
+                _LOGGER.warning("ATS PDF: fattura non scaricata: %s", err)
+                error_count += 1
+                continue
+            if saved:
+                saved_count += 1
+            else:
+                skipped_count += 1
+
+    _LOGGER.info(
+        "ATS PDF: salvate=%s, già presenti=%s, errori=%s",
+        saved_count, skipped_count, error_count,
+    )
+    if error_count:
+        raise HomeAssistantError(
+            f"ATS: {error_count} fatture non scaricate. "
+            "Ritenta l'azione; i PDF già presenti vengono saltati."
+        )
+
+
+async def _async_download_invoices(hass: HomeAssistant, call: ServiceCall) -> None:
+    """ats.download_invoices: registered once in async_setup, so automations always find it.
+
+    Before the account is loaded (setup still retrying) it fails with a normal error,
+    which continue_on_error can skip, instead of an unknown action.
+    """
+    coordinators = list(hass.data.get(DOMAIN, {}).values())
+    if not coordinators:
+        raise HomeAssistantError("ATS: account non ancora caricato, riprova più tardi")
+    lock = hass.data.setdefault(_DOWNLOAD_LOCK, asyncio.Lock())
+    number = str(call.data.get("invoice_number") or "").strip()
+    for coordinator in coordinators:
+        await _async_download_for(hass, coordinator, number, lock)
+
+
 async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     # Called once per HA process (unlike async_setup_entry on config reload).
     # The Lovelace card is bundled with ATS; no /config/www copy is required.
@@ -166,6 +231,16 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         # YAML resource mode cannot be written through the storage collection.
         add_extra_js_url(hass, card_url)
     hass.http.register_view(ATSInvoicePDFView(hass))
+
+    async def _handle_download(call: ServiceCall) -> None:
+        await _async_download_invoices(hass, call)
+
+    hass.services.async_register(
+        DOMAIN,
+        "download_invoices",
+        _handle_download,
+        schema=vol.Schema({vol.Optional("invoice_number"): cv.string}),
+    )
     return True
 
 
@@ -225,64 +300,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
-    # One explicit action, never called from the periodic coordinator refresh.
-    download_lock = asyncio.Lock()
-
-    async def _async_download_invoices(call: ServiceCall) -> None:
-        number = str(call.data.get("invoice_number") or "").strip()
-        invoices = (coordinator.data or {}).get("invoices") or []
-
-        try:
-            archive = await nas_archive(hass)
-        except ATSInvoiceDownloadError as err:
-            raise HomeAssistantError(str(err)) from None
-        if archive is not None:
-            allowed = archive_supply_numbers(coordinator, archive)
-            invoices = [invoice for invoice in invoices if _supply_code(invoice) in allowed]
-
-        if number:
-            selected = [invoice for invoice in invoices if str(invoice.get("No") or "").strip() == number]
-            if not selected:
-                raise HomeAssistantError("ATS: numero fattura non trovato")
-        else:
-            selected = [invoice for invoice in invoices if invoice.get("PdfExist") is True]
-            if not selected:
-                raise HomeAssistantError("ATS: nessuna fattura PDF disponibile")
-
-        saved_count = 0
-        skipped_count = 0
-        error_count = 0
-        async with download_lock:
-            for invoice in selected:
-                try:
-                    saved = await async_download_invoice(hass, coordinator, invoice, archive)
-                except ATSInvoiceDownloadError as err:
-                    # The downloader raises only fixed, sanitized diagnostics.
-                    # Never log a request URL, invoice identifier or traceback.
-                    _LOGGER.warning("ATS PDF: fattura non scaricata: %s", err)
-                    error_count += 1
-                    continue
-                if saved:
-                    saved_count += 1
-                else:
-                    skipped_count += 1
-
-        _LOGGER.info(
-            "ATS PDF: salvate=%s, già presenti=%s, errori=%s",
-            saved_count, skipped_count, error_count,
-        )
-        if error_count:
-            raise HomeAssistantError(
-                f"ATS: {error_count} fatture non scaricate. "
-                "Ritenta l'azione; i PDF già presenti vengono saltati."
-            )
-
-    hass.services.async_register(
-        DOMAIN,
-        "download_invoices",
-        _async_download_invoices,
-        schema=vol.Schema({vol.Optional("invoice_number"): cv.string}),
-    )
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
     return True
 
@@ -292,7 +309,6 @@ async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> Non
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unload_ok:
-        hass.services.async_remove(DOMAIN, "download_invoices")
         coordinator = hass.data[DOMAIN].pop(entry.entry_id, None)
         if coordinator is not None:
             await coordinator.async_shutdown()
