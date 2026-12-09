@@ -116,13 +116,15 @@ class ATSInvoicePDFView(HomeAssistantView):
         if not await self._hass.async_add_executor_job(_allowed_file):
             raise web.HTTPNotFound()
 
+        disposition = "attachment" if request is not None and request.query.get("download") == "1" else "inline"
         return web.FileResponse(
             filename,
             headers={
                 "Content-Type": "application/pdf",
-                "Content-Disposition": f'inline; filename="{number}.pdf"',
+                "Content-Disposition": f'{disposition}; filename="{number}.pdf"',
                 "Cache-Control": "no-store, private",
                 "X-Content-Type-Options": "nosniff",
+                "Referrer-Policy": "no-referrer",
             },
         )
 
@@ -200,10 +202,11 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
                 "/ats_static/invoice-history-card.js",
                 str(Path(__file__).parent / "www" / "invoice-history-card.js"),
                 False,
-            )
+            ),
+            StaticPathConfig("/ats_static/pdfjs", str(Path(__file__).parent / "www" / "pdfjs"), True),
         ]
     )
-    card_url = "/ats_static/invoice-history-card.js?v=0.4.1"
+    card_url = "/ats_static/invoice-history-card.js?v=0.4.5b1"
     lovelace_data = hass.data.get(LOVELACE_DATA)
     resources = lovelace_data.resources if lovelace_data else None
     if isinstance(resources, ResourceStorageCollection):

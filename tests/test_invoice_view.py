@@ -57,6 +57,10 @@ async def test_pdf_endpoint_accepts_only_known_pdf_in_private_archive(tmp_path, 
     assert response.headers["Content-Type"] == "application/pdf"
     assert response.headers["Cache-Control"] == "no-store, private"
     assert response.headers["X-Content-Type-Options"] == "nosniff"
+    assert response.headers["Content-Disposition"].startswith("inline;")
+    response = await view.get(SimpleNamespace(query={"download": "1"}), "2026", "INV_1")
+    assert response.headers["Content-Disposition"] == 'attachment; filename="INV_1.pdf"'
+    assert response.headers["Referrer-Policy"] == "no-referrer"
 
 
 @pytest.mark.asyncio
@@ -125,10 +129,12 @@ async def test_clean_install_registers_lovelace_resource():
 
     collection.async_create_item.assert_awaited_once_with({
         "res_type": "module",
-        "url": "/ats_static/invoice-history-card.js?v=0.4.1",
+        "url": "/ats_static/invoice-history-card.js?v=0.4.5b1",
     })
     assert not fallback
-    assert len(paths) == 1
+    assert len(paths) == 2
+    assert paths[1].url_path == "/ats_static/pdfjs"
+    assert (Path(paths[1].path) / "pdf.min.mjs").is_file()
     assert paths[0].url_path == "/ats_static/invoice-history-card.js"
     assert Path(paths[0].path).is_file()
     assert isinstance(views[0], ats.ATSInvoicePDFView)
@@ -146,7 +152,7 @@ async def test_lovelace_resource_idempotent():
     collection.async_get_info = AsyncMock(return_value={"resources": 1})
     collection.async_items.return_value = [{
         "id": "same", "type": "module",
-        "url": "/ats_static/invoice-history-card.js?v=0.4.1",
+        "url": "/ats_static/invoice-history-card.js?v=0.4.5b1",
     }]
     collection.async_create_item = AsyncMock()
     hass = SimpleNamespace(
@@ -184,7 +190,7 @@ async def test_lovelace_resource_updated_on_version_upgrade():
     collection.async_update_item.assert_awaited_once_with(
         "existing-resource", {
             "res_type": "module",
-            "url": "/ats_static/invoice-history-card.js?v=0.4.1",
+            "url": "/ats_static/invoice-history-card.js?v=0.4.5b1",
         }
     )
 
@@ -206,7 +212,7 @@ async def test_yaml_lovelace_fallback_registers_frontend_module():
         assert await ats.async_setup(hass, {})
     finally:
         ats.add_extra_js_url = original
-    assert urls == ["/ats_static/invoice-history-card.js?v=0.4.1"]
+    assert urls == ["/ats_static/invoice-history-card.js?v=0.4.5b1"]
 
 
 @pytest.mark.asyncio
@@ -300,3 +306,29 @@ async def test_download_action_is_registered_once_at_setup_and_fails_cleanly_bef
     handler = hass.services.registered[("ats", "download_invoices")]
     with pytest.raises(HomeAssistantError, match="non ancora caricato"):
         await handler(SimpleNamespace(data={}))
+
+@pytest.mark.asyncio
+async def test_native_signed_download_is_authenticated(hass, hass_client_no_auth, hass_access_token, tmp_path, monkeypatch):
+    from datetime import timedelta
+    from homeassistant.components.http.auth import async_sign_path
+
+    monkeypatch.setattr(ats, "_PDF_ROOT", tmp_path)
+    dest = tmp_path / "2026" / "INV_1.pdf"
+    dest.parent.mkdir()
+    dest.write_bytes(b"%PDF-1.7 TEST")
+    from homeassistant.setup import async_setup_component
+    assert await async_setup_component(hass, "http", {})
+    hass.http.register_view(ats.ATSInvoicePDFView(FakeHass([invoice()], tmp_path)))
+    refresh = hass.auth.async_validate_access_token(hass_access_token)
+    assert refresh is not None
+    path = "/api/ats/invoice/2026/INV_1?download=1"
+    signed = async_sign_path(hass, path, timedelta(seconds=120), refresh_token_id=refresh.id)
+    expired = async_sign_path(hass, path, timedelta(seconds=-1), refresh_token_id=refresh.id)
+    client = await hass_client_no_auth()
+    assert (await client.get(path)).status == 401
+    assert (await client.get(expired)).status == 401
+    assert (await client.get(signed.replace("INV_1", "INV_2"))).status == 401
+    response = await client.get(signed)
+    assert response.status == 200 and await response.read() == b"%PDF-1.7 TEST"
+    assert response.headers["Content-Disposition"] == 'attachment; filename="INV_1.pdf"'
+    assert response.headers["Cache-Control"] == "no-store, private"

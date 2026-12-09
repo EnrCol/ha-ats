@@ -86,7 +86,7 @@ title: Storico fatture ATS
 
 **Non occorre impostare `entity:`:** la card trova il sensore con `ats_metric: invoice_count` anche se Home Assistant gli assegna un ID come `sensor.locale_tecnico_ats_ats_fatture_presenti`. Se eccezionalmente ci sono più sensori di storico possibili, puoi specificare `entity: sensor.ID_REALE`. Il riepilogo Markdown degli esempi usa `integration_entities('ats')` e `ats_metric`, senza ID fissi.
 
-Dopo la prima installazione o un aggiornamento, esegui un refresh completo della pagina oppure chiudi e riapri la Companion App. Su Lovelace in modalità **storage**, il modulo `/ats_static/invoice-history-card.js?v=0.4.1` viene aggiunto/aggiornato automaticamente fra le risorse. In modalità **YAML**, se il caricamento frontend automatico non è disponibile, potrebbe essere necessario dichiarare quella risorsa come `module` nella configurazione Lovelace.
+Dopo la prima installazione o un aggiornamento, esegui un refresh completo della pagina oppure chiudi e riapri la Companion App. Su Lovelace in modalità **storage**, il modulo `/ats_static/invoice-history-card.js?v=0.4.5b1` viene aggiunto/aggiornato automaticamente fra le risorse. In modalità **YAML**, se il caricamento frontend automatico non è disponibile, potrebbe essere necessario dichiarare quella risorsa come `module` nella configurazione Lovelace.
 
 **Non serve Browser Mod**, né un'altra card di terze parti.
 
@@ -97,7 +97,7 @@ Dopo la prima installazione o un aggiornamento, esegui un refresh completo della
 3. Di default i documenti sono salvati in `/media/ats/fatture/ANNO/NUMERO.pdf`. I file già esistenti non vengono sovrascritti. **Non è previsto il download automatico a ogni aggiornamento dei sensori.**
 4. Nello storico apri un documento con **Apri PDF** oppure usa **Scarica PDF** per salvarlo sul dispositivo.
 
-Il viewer usa PDF.js caricato dalla CDN `cdnjs.cloudflare.com` alla prima apertura (serve accesso Internet a tale host). **I dati PDF non sono inviati alla CDN**. Se la CDN non è disponibile, la funzione **Scarica PDF** continua a funzionare.
+Il viewer usa PDF.js incluso nell'integrazione, senza CDN. **Scarica PDF** usa un URL HA firmato temporaneo; **Download alternativo** mantiene il precedente metodo blob. Vedi [collaudo beta](docs/mobile-pdf-beta.md).
 
 L'API `GET /api/ats/invoice/{year}/{number}` richiede autenticazione Home Assistant, convalida anno/numero e serve solo fatture conosciute, presenti nell'archivio. I PDF **non** sono pubblicati in `/local` o `/config/www`. La presenza del flag `pdf_disponibile` nel sensore indica disponibilità sul **portale ATS**, non prova che il file sia stato già scaricato localmente.
 

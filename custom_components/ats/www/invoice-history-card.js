@@ -145,6 +145,10 @@ class ATSInvoiceHistoryCard extends HTMLElement {
             download.addEventListener("click", () => this._openPdf(year, invoice.numero, download, true));
             buttons.appendChild(button);
             buttons.appendChild(download);
+            const alternate = this._e("button", "", "Download alternativo");
+            alternate.type = "button";
+            alternate.addEventListener("click", () => this._openPdf(year, invoice.numero, alternate, true, true));
+            buttons.appendChild(alternate);
             row.appendChild(buttons);
           } else {
             row.appendChild(this._e("span", "secondary",
@@ -160,7 +164,7 @@ class ATSInvoiceHistoryCard extends HTMLElement {
     this.shadowRoot.appendChild(card);
   }
 
-  async _openPdf(year, number, button, download) {
+  async _openPdf(year, number, button, download, useBlob = false) {
     const yearText = String(year);
     if (!/^[0-9]{4}$/.test(yearText) ||
         !/^[A-Za-z0-9_-]{1,128}$/.test(number)) {
@@ -176,13 +180,24 @@ class ATSInvoiceHistoryCard extends HTMLElement {
     this._message.classList.remove("error");
 
     let blobUrl;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 60000);
     try {
       if (!this._hass || typeof this._hass.fetchWithAuth !== "function") {
         throw new Error("Frontend HA senza fetchWithAuth");
       }
+      const path = "/api/ats/invoice/" + yearText + "/" + encodeURIComponent(number);
+      if (download && !useBlob) {
+        try {
+          await this._downloadSigned(path, number + ".pdf");
+          this._message.textContent = "Richiesta di download inviata. Se il file non compare, usa Download alternativo.";
+          return;
+        } catch (_signError) {
+          this._message.textContent = "Download diretto non disponibile. Provo il metodo alternativo.";
+        }
+      }
       const response = await this._hass.fetchWithAuth(
-        "/api/ats/invoice/" + yearText + "/" + encodeURIComponent(number),
-        { method: "GET", cache: "no-store" }
+        path, { method: "GET", cache: "no-store", signal: controller.signal }
       );
       if (!response.ok) {
         throw new Error("HTTP " + response.status);
@@ -216,25 +231,71 @@ class ATSInvoiceHistoryCard extends HTMLElement {
       }
     } catch (_error) {
       if (blobUrl) URL.revokeObjectURL(blobUrl);
-      this._message.textContent = download
-        ? "Download PDF non riuscito. Riprova."
-        : "Visualizzazione PDF non riuscita. Usa Scarica PDF oppure riprova.";
+      this._message.textContent = this._pdfError(_error, controller.signal.aborted);
       this._message.classList.add("error");
     } finally {
+      clearTimeout(timeout);
       button.disabled = false;
       button.textContent = originalLabel;
     }
   }
 
+  async _downloadSigned(path, filename) {
+    // HA signs this exact same-origin path using the current user's session.
+    // Never log, persist or share the temporary signature.
+    let timer;
+    let result;
+    try {
+      result = await Promise.race([
+        this._hass.callWS({type: "auth/sign_path", path: path + "?download=1", expires: 120}),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error("Timeout firma URL")), 15000);
+        })
+      ]);
+    } finally { clearTimeout(timer); }
+    if (!result || typeof result.path !== "string" || !result.path.startsWith("/")) {
+      throw new Error("URL firmato non valido");
+    }
+    const url = new URL(result.path, window.location.origin);
+    if (url.origin !== window.location.origin || url.pathname !== path ||
+        url.searchParams.get("download") !== "1" || !url.searchParams.get("authSig")) {
+      throw new Error("URL firmato non valido");
+    }
+    const anchor = document.createElement("a");
+    anchor.href = url.pathname + url.search;
+    anchor.download = filename;
+    anchor.rel = "noreferrer";
+    anchor.referrerPolicy = "no-referrer";
+    anchor.style.display = "none";
+    this.shadowRoot.appendChild(anchor);
+    try { anchor.click(); } finally { anchor.remove(); }
+  }
+
+  _pdfError(error, timedOut) {
+    if (timedOut) return "Timeout durante il recupero del PDF. Controlla la connessione.";
+    const message = String(error && error.message || "");
+    const match = /^HTTP ([0-9]{3})$/.exec(message);
+    if (match) {
+      const status = match[1];
+      const details = {"401": "Sessione HA non valida", "403": "Accesso negato",
+        "404": "PDF non trovato", "409": "Sessione fornitore da rinnovare",
+        "429": "Troppe richieste", "503": "Servizio non disponibile"};
+      return "PDF: HTTP " + status + (details[status] ? " – " + details[status] : "");
+    }
+    if (message === "Risposta non PDF" || message === "Contenuto PDF non valido") {
+      return message + ". Verifica anche eventuali redirect del proxy.";
+    }
+    return "PDF non riuscito. Controlla la connessione o prova il download alternativo.";
+  }
+
   async _loadPdfJs() {
-    // Fixed release: load code only when the user explicitly opens a PDF.
-    // The PDF bytes stay in the WebView and are NOT sent to the CDN.
+    // Bundled PDF.js: no external CDN or third-party requests.
     if (!ATSInvoiceHistoryCard._pdfJsPromise) {
       ATSInvoiceHistoryCard._pdfJsPromise = import(
-        "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/pdf.min.mjs"
+        "/ats_static/pdfjs/pdf.min.mjs?v=4.10.38"
       ).then((pdfjs) => {
         pdfjs.GlobalWorkerOptions.workerSrc =
-          "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/pdf.worker.min.mjs";
+          "/ats_static/pdfjs/pdf.worker.min.mjs?v=4.10.38";
         return pdfjs;
       }).catch((error) => {
         ATSInvoiceHistoryCard._pdfJsPromise = null;
