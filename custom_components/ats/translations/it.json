@@ -38,7 +38,7 @@
       "invalid_supplies": "Seleziona almeno una delle utenze elencate."
     },
     "abort": {
-      "already_configured": "L'integrazione ATS è già configurata.",
+      "already_configured": "Questo account ATS è già configurato.",
       "reauth_not_supported": "Questa configurazione usa soltanto un cookie manuale; modifica il cookie nelle opzioni.",
       "reauth_successful": "Credenziali ATS aggiornate."
     }

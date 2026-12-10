@@ -3,61 +3,61 @@
     "step": {
       "user": {
         "title": "Alto Trevigiano Servizi",
-        "description": "Inserisci username e password dello Sportello Online ATS. Home Assistant rileva le utenze attive dell’account.",
+        "description": "Enter the username and password of the ATS online customer area. Home Assistant detects the active supplies of the account.",
         "data": {
-          "username": "Username ATS",
-          "password": "Password ATS"
+          "username": "ATS username",
+          "password": "ATS password"
         }
       },
       "reauth_confirm": {
-        "title": "Riautenticazione Alto Trevigiano Servizi",
-        "description": "La password dello Sportello Online ATS non è più accettata. Inserisci la password aggiornata per lo stesso username.",
+        "title": "Re-authenticate Alto Trevigiano Servizi",
+        "description": "The password of the ATS online customer area is no longer accepted. Enter the new password for the same username.",
         "data": {
-          "password": "Nuova password ATS"
+          "password": "New ATS password"
         }
       },
       "supplies": {
-        "title": "Scegli le utenze ATS",
-        "description": "Seleziona le utenze attive da collegare a Home Assistant.",
+        "title": "Choose the ATS supplies",
+        "description": "Select the active supplies to connect to Home Assistant.",
         "data": {
-          "selected_supplies": "Utenze attive"
+          "selected_supplies": "Active supplies"
         }
       }
     },
     "error": {
-      "invalid_url": "Inserisci l'indirizzo HTTPS ufficiale del portale ATS.",
-      "invalid_path": "Il percorso API deve iniziare con /.",
-      "required": "Questo campo è obbligatorio.",
-      "missing_credentials": "Inserisci sia username che password ATS.",
-      "missing_auth": "Inserisci username e password oppure il cookie di sessione.",
-      "invalid_interval": "Imposta un intervallo tra 5 e 1440 minuti.",
-      "invalid_auth": "Username o password ATS non accettati.",
-      "cannot_connect": "Impossibile verificare l'accesso ATS. Riprovare più tardi.",
-      "discovery_failed": "Accesso riuscito ma non è stato possibile rilevare cliente e forniture automaticamente. Riprova o usa la modalità manuale.",
-      "no_active_supplies": "Nessuna utenza attiva disponibile per questo account.",
-      "invalid_supplies": "Seleziona almeno una delle utenze elencate."
+      "invalid_url": "Enter a valid HTTPS URL.",
+      "invalid_path": "The API path must start with /.",
+      "required": "This field is required.",
+      "missing_credentials": "Enter both ATS username and password.",
+      "missing_auth": "Enter username and password or the session cookie.",
+      "invalid_interval": "Set an interval between 5 and 1440 minutes.",
+      "invalid_auth": "ATS username or password not accepted.",
+      "cannot_connect": "Unable to verify the ATS access. Try again later.",
+      "discovery_failed": "Signed in, but the customer and supplies could not be detected automatically. Try again.",
+      "no_active_supplies": "No active supply available for this account.",
+      "invalid_supplies": "Select at least one of the listed supplies."
     },
     "abort": {
-      "already_configured": "L'integrazione ATS è già configurata.",
-      "reauth_not_supported": "Questa configurazione usa soltanto un cookie manuale; modifica il cookie nelle opzioni.",
-      "reauth_successful": "Credenziali ATS aggiornate."
+      "already_configured": "This ATS account is already configured.",
+      "reauth_not_supported": "This configuration only uses a manual cookie; change the cookie in the options.",
+      "reauth_successful": "ATS credentials updated."
     }
   },
   "options": {
     "step": {
       "init": {
-        "title": "Configurazione ATS",
+        "title": "ATS configuration",
         "data": {
-          "base_url": "URL base del portale",
-          "supply_path": "Percorso API utenze",
-          "invoice_path": "Percorso API fatture",
-          "cookie": "Cookie HTTP ATS (alternativa manuale)",
-          "scan_interval": "Intervallo aggiornamento in minuti",
-          "reading_path": "Percorso API letture contatore (opzionale, /webapi/api/v1/reading-base/...)",
-          "username": "Username ATS",
-          "password": "Nuova password ATS (lascia vuoto per non modificarla)"
+          "base_url": "Portal base URL",
+          "supply_path": "Supplies API path",
+          "invoice_path": "Invoices API path",
+          "cookie": "ATS HTTP cookie (manual alternative)",
+          "scan_interval": "Update interval in minutes",
+          "reading_path": "Meter readings API path (optional, /webapi/api/v1/reading-base/...)",
+          "username": "ATS username",
+          "password": "New ATS password (leave empty to keep it)"
         },
-        "description": "Puoi cambiare intervallo e percorsi API. Le credenziali sono memorizzate nella configurazione dell'integrazione, non nelle opzioni."
+        "description": "You can change the interval and the API paths. Credentials are stored in the integration configuration, not in the options."
       }
     }
   }

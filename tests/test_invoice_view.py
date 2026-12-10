@@ -11,14 +11,25 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "custom_components"))
 import ats
-from ats import invoice_download
+from ats import card_resource, invoice_download
+
+
+import hashlib
+
+CARD_URL = "/ats_static/invoice-history-card.js?v=" + hashlib.sha256(
+    (Path(__file__).resolve().parents[1] / "custom_components/ats/www/invoice-history-card.js").read_bytes()
+).hexdigest()[:8]
+
+
+async def _executor(func, *args):
+    return func(*args)
 
 
 class FakeServices:
     def __init__(self):
         self.registered = {}
 
-    def async_register(self, domain, service, handler, schema=None):
+    def async_register(self, domain, service, handler, schema=None, supports_response=None):
         self.registered[(domain, service)] = handler
 
 
@@ -127,23 +138,23 @@ async def test_clean_install_registers_lovelace_resource():
         def register_view(self, item):
             views.append(item)
 
-    collection = create_autospec(ats.ResourceStorageCollection, instance=True)
+    collection = create_autospec(card_resource.ResourceStorageCollection, instance=True)
     collection.async_get_info = AsyncMock(return_value={"resources": 0})
     collection.async_items.return_value = []
     collection.async_create_item = AsyncMock(return_value={"id": "resource1"})
     hass = SimpleNamespace(
-        http=HTTP(), services=FakeServices(), data={ats.LOVELACE_DATA: SimpleNamespace(resources=collection)}
+        http=HTTP(), services=FakeServices(), async_add_executor_job=_executor, data={card_resource.LOVELACE_DATA: SimpleNamespace(resources=collection)}
     )
-    original = ats.add_extra_js_url
-    ats.add_extra_js_url = lambda hass, url: fallback.append(url)
+    original = card_resource.add_extra_js_url
+    card_resource.add_extra_js_url = lambda hass, url: fallback.append(url)
     try:
         assert await ats.async_setup(hass, {})
     finally:
-        ats.add_extra_js_url = original
+        card_resource.add_extra_js_url = original
 
     collection.async_create_item.assert_awaited_once_with({
         "res_type": "module",
-        "url": "/ats_static/invoice-history-card.js?v=0.4.5b3",
+        "url": CARD_URL,
     })
     assert not fallback
     assert len(paths) == 2
@@ -162,15 +173,15 @@ async def test_lovelace_resource_idempotent():
             pass
         def register_view(self, view):
             pass
-    collection = create_autospec(ats.ResourceStorageCollection, instance=True)
+    collection = create_autospec(card_resource.ResourceStorageCollection, instance=True)
     collection.async_get_info = AsyncMock(return_value={"resources": 1})
     collection.async_items.return_value = [{
         "id": "same", "type": "module",
-        "url": "/ats_static/invoice-history-card.js?v=0.4.5b3",
+        "url": CARD_URL,
     }]
     collection.async_create_item = AsyncMock()
     hass = SimpleNamespace(
-        http=HTTP(), services=FakeServices(), data={ats.LOVELACE_DATA: SimpleNamespace(resources=collection)}
+        http=HTTP(), services=FakeServices(), async_add_executor_job=_executor, data={card_resource.LOVELACE_DATA: SimpleNamespace(resources=collection)}
     )
     assert await ats.async_setup(hass, {})
     collection.async_create_item.assert_not_awaited()
@@ -187,7 +198,7 @@ async def test_lovelace_resource_updated_on_version_upgrade():
         def register_view(self, view):
             pass
 
-    collection = create_autospec(ats.ResourceStorageCollection, instance=True)
+    collection = create_autospec(card_resource.ResourceStorageCollection, instance=True)
     collection.async_get_info = AsyncMock(return_value={"resources": 1})
     collection.async_items.return_value = [{
         "id": "existing-resource",
@@ -197,14 +208,14 @@ async def test_lovelace_resource_updated_on_version_upgrade():
     collection.async_create_item = AsyncMock()
     collection.async_update_item = AsyncMock()
     hass = SimpleNamespace(
-        http=HTTP(), services=FakeServices(), data={ats.LOVELACE_DATA: SimpleNamespace(resources=collection)}
+        http=HTTP(), services=FakeServices(), async_add_executor_job=_executor, data={card_resource.LOVELACE_DATA: SimpleNamespace(resources=collection)}
     )
     assert await ats.async_setup(hass, {})
     collection.async_create_item.assert_not_awaited()
     collection.async_update_item.assert_awaited_once_with(
         "existing-resource", {
             "res_type": "module",
-            "url": "/ats_static/invoice-history-card.js?v=0.4.5b3",
+            "url": CARD_URL,
         }
     )
 
@@ -217,16 +228,16 @@ async def test_yaml_lovelace_fallback_registers_frontend_module():
         def register_view(self, view):
             pass
     hass = SimpleNamespace(
-        http=HTTP(), services=FakeServices(), data={ats.LOVELACE_DATA: SimpleNamespace(resources=object())}
+        http=HTTP(), services=FakeServices(), async_add_executor_job=_executor, data={card_resource.LOVELACE_DATA: SimpleNamespace(resources=object())}
     )
     urls = []
-    original = ats.add_extra_js_url
-    ats.add_extra_js_url = lambda hass, url: urls.append(url)
+    original = card_resource.add_extra_js_url
+    card_resource.add_extra_js_url = lambda hass, url: urls.append(url)
     try:
         assert await ats.async_setup(hass, {})
     finally:
-        ats.add_extra_js_url = original
-    assert urls == ["/ats_static/invoice-history-card.js?v=0.4.5b3"]
+        card_resource.add_extra_js_url = original
+    assert urls == [CARD_URL]
 
 
 @pytest.mark.asyncio
@@ -316,13 +327,13 @@ async def test_download_action_is_registered_once_at_setup_and_fails_cleanly_bef
         def register_view(self, view):
             pass
 
-    hass = SimpleNamespace(http=HTTP(), services=FakeServices(), data={ats.LOVELACE_DATA: SimpleNamespace(resources=object())})
-    original = ats.add_extra_js_url
-    ats.add_extra_js_url = lambda hass, url: None
+    hass = SimpleNamespace(http=HTTP(), services=FakeServices(), async_add_executor_job=_executor, data={card_resource.LOVELACE_DATA: SimpleNamespace(resources=object())})
+    original = card_resource.add_extra_js_url
+    card_resource.add_extra_js_url = lambda hass, url: None
     try:
         assert await ats.async_setup(hass, {})
     finally:
-        ats.add_extra_js_url = original
+        card_resource.add_extra_js_url = original
     handler = hass.services.registered[("ats", "download_invoices")]
     with pytest.raises(HomeAssistantError, match="non ancora caricato"):
         await handler(SimpleNamespace(data={}))

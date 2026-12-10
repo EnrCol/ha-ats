@@ -1,10 +1,18 @@
 download_invoices:
   name: Scarica fatture
   description: >
-    Scarica su richiesta i PDF delle fatture ATS disponibili,
-    evitando duplicati. Se non specifichi il numero, scarica tutte
-    le fatture mancanti. I file sono salvati in /media/ats/fatture/ANNO/.
+    Scarica i PDF delle fatture ATS disponibili, saltando quelli già presenti.
+    Senza numero scarica tutte le fatture mancanti. Con l'archivio NAS configurato
+    i file vanno nella cartella del NAS, altrimenti in /media/ats/fatture/UTENZA/ANNO/.
+    Restituisce il conteggio dei PDF salvati, già presenti e non scaricati.
   fields:
+    config_entry_id:
+      name: Account ATS
+      description: Account da usare. Lascia vuoto per tutti gli account configurati.
+      required: false
+      selector:
+        config_entry:
+          integration: ats
     invoice_number:
       name: Numero fattura
       description: >

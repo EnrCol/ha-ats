@@ -7,16 +7,12 @@ from pathlib import Path
 
 from aiohttp import web
 import voluptuous as vol
-from homeassistant.components.frontend import add_extra_js_url
-from homeassistant.components.lovelace.const import LOVELACE_DATA
-from homeassistant.components.lovelace.resources import ResourceStorageCollection
-from homeassistant.components.http import HomeAssistantView, StaticPathConfig
+from homeassistant.components.http import HomeAssistantView
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
-from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady, HomeAssistantError
 from homeassistant.helpers import config_validation as cv
-from homeassistant.helpers.update_coordinator import UpdateFailed
 
 from .const import (
     CONF_BASE_URL,
@@ -29,6 +25,7 @@ from .const import (
     DOMAIN,
     PLATFORMS,
 )
+from .card_resource import async_register_card, async_unregister_card
 from .coordinator import ATSCoordinator
 from .invoice_download import (
     _PDF_ROOT,
@@ -47,6 +44,9 @@ from .invoice_download import (
 
 _LOGGER = logging.getLogger(__name__)
 _DOWNLOAD_LOCK = f"{DOMAIN}_download_lock"
+CARD_URL_PATH = "/ats_static/invoice-history-card.js"
+_CARD_FILE = Path(__file__).parent / "www" / "invoice-history-card.js"
+_LEGACY_UNIQUE_ID = "ats_portal"
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
@@ -147,7 +147,9 @@ class ATSInvoicePDFView(HomeAssistantView):
 
 
 
-async def _async_download_for(hass: HomeAssistant, coordinator, number: str, download_lock: asyncio.Lock) -> None:
+async def _async_download_for(
+    hass: HomeAssistant, coordinator, number: str, download_lock: asyncio.Lock, counts: dict[str, int]
+) -> None:
     invoices = (coordinator.data or {}).get("invoices") or []
 
     try:
@@ -189,6 +191,9 @@ async def _async_download_for(hass: HomeAssistant, coordinator, number: str, dow
         "ATS PDF: salvate=%s, già presenti=%s, errori=%s",
         saved_count, skipped_count, error_count,
     )
+    counts["saved"] += saved_count
+    counts["present"] += skipped_count
+    counts["failed"] += error_count
     if error_count:
         raise HomeAssistantError(
             f"ATS: {error_count} fatture non scaricate. "
@@ -196,71 +201,49 @@ async def _async_download_for(hass: HomeAssistant, coordinator, number: str, dow
         )
 
 
-async def _async_download_invoices(hass: HomeAssistant, call: ServiceCall) -> None:
+async def _async_download_invoices(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
     """ats.download_invoices: registered once in async_setup, so automations always find it.
 
     Before the account is loaded (setup still retrying) it fails with a normal error,
     which continue_on_error can skip, instead of an unknown action.
+    Response (optional): {"saved", "present", "failed"}, as in the other utility integrations.
     """
-    coordinators = list(hass.data.get(DOMAIN, {}).values())
+    loaded = hass.data.get(DOMAIN, {})
+    entry_id = call.data.get("config_entry_id")
+    if entry_id:
+        if entry_id not in loaded:
+            raise HomeAssistantError("ATS: account non caricato o inesistente")
+        coordinators = [loaded[entry_id]]
+    else:
+        coordinators = list(loaded.values())
     if not coordinators:
         raise HomeAssistantError("ATS: account non ancora caricato, riprova più tardi")
     lock = hass.data.setdefault(_DOWNLOAD_LOCK, asyncio.Lock())
     number = str(call.data.get("invoice_number") or "").strip()
+    counts = {"saved": 0, "present": 0, "failed": 0}
     for coordinator in coordinators:
-        await _async_download_for(hass, coordinator, number, lock)
+        await _async_download_for(hass, coordinator, number, lock, counts)
+    return counts
 
 
 async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     # Called once per HA process (unlike async_setup_entry on config reload).
     # The Lovelace card is bundled with ATS; no /config/www copy is required.
-    await hass.http.async_register_static_paths(
-        [
-            StaticPathConfig(
-                "/ats_static/invoice-history-card.js",
-                str(Path(__file__).parent / "www" / "invoice-history-card.js"),
-                False,
-            ),
-            StaticPathConfig("/ats_static/pdfjs", str(Path(__file__).parent / "www" / "pdfjs"), True),
-        ]
-    )
-    card_url = "/ats_static/invoice-history-card.js?v=0.4.5b3"
-    lovelace_data = hass.data.get(LOVELACE_DATA)
-    resources = lovelace_data.resources if lovelace_data else None
-    if isinstance(resources, ResourceStorageCollection):
-        # Persist the module in the actual Lovelace storage resource list.
-        # A plain add_extra_js_url is not consistently loaded by dashboards.
-        await resources.async_get_info()
-        entries = resources.async_items()
-        existing = next(
-            (
-                item
-                for item in entries
-                if (item.get("url") or "").split("?")[0]
-                == "/ats_static/invoice-history-card.js"
-            ),
-            None,
-        )
-        if existing is None:
-            await resources.async_create_item({"res_type": "module", "url": card_url})
-        elif existing.get("url") != card_url or existing.get("type") != "module":
-            # Update on upgrades so browsers see the new cache-busting version.
-            await resources.async_update_item(
-                existing["id"], {"res_type": "module", "url": card_url}
-            )
-    else:
-        # YAML resource mode cannot be written through the storage collection.
-        add_extra_js_url(hass, card_url)
+    await async_register_card(hass, CARD_URL_PATH, _CARD_FILE, "/ats_static/pdfjs")
     hass.http.register_view(ATSInvoicePDFView(hass))
 
-    async def _handle_download(call: ServiceCall) -> None:
-        await _async_download_invoices(hass, call)
+    async def _handle_download(call: ServiceCall) -> ServiceResponse:
+        return await _async_download_invoices(hass, call)
 
     hass.services.async_register(
         DOMAIN,
         "download_invoices",
         _handle_download,
-        schema=vol.Schema({vol.Optional("invoice_number"): cv.string}),
+        schema=vol.Schema({
+            vol.Optional("config_entry_id"): cv.string,
+            vol.Optional("invoice_number"): cv.string,
+        }),
+        supports_response=SupportsResponse.OPTIONAL,
     )
     return True
 
@@ -282,6 +265,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # polling and API paths, so a reauthentication cannot be shadowed.
     username = entry.data.get(CONF_USERNAME)
     password = entry.data.get(CONF_PASSWORD)
+    if entry.unique_id == _LEGACY_UNIQUE_ID and isinstance(username, str) and username.strip():
+        # Up to 0.4.x the unique ID was fixed: one ATS account per HA. Now it is the username.
+        hass.config_entries.async_update_entry(entry, unique_id=username.strip().lower())
     if not (
         isinstance(username, str)
         and username.strip()
@@ -334,3 +320,11 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         if coordinator is not None:
             await coordinator.async_shutdown()
     return unload_ok
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Last ATS account removed: drop the dashboard resource of the bundled card."""
+    if not any(
+        other.entry_id != entry.entry_id for other in hass.config_entries.async_entries(DOMAIN)
+    ):
+        await async_unregister_card(hass, CARD_URL_PATH)

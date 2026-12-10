@@ -12,7 +12,7 @@ from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
-from .const import CONF_SELECTED_SUPPLIES
+from .const import CONF_SELECTED_SUPPLIES, USER_AGENT
 from .auth import (
     MODE_AUTO,
     MODE_COOKIE,
@@ -221,7 +221,7 @@ class ATSCoordinator(DataUpdateCoordinator):
         headers = {
             "Accept": "application/json, text/plain, */*",
             "Referer": self.base_url + "/",
-            "User-Agent": "HomeAssistant-ATS/0.4.0",
+            "User-Agent": USER_AGENT,
         }
         if self.mode == MODE_COOKIE:
             # Legacy mode only. With credentials, aiohttp sends CookieJar cookies.

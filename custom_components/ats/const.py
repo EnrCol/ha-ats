@@ -11,3 +11,5 @@ DEFAULT_SCAN_INTERVAL = 60
 MIN_SCAN_INTERVAL = 5
 MAX_SCAN_INTERVAL = 1440
 PLATFORMS = ["sensor"]
+# No version number: it went stale at every release.
+USER_AGENT = "HomeAssistant-ATS"
