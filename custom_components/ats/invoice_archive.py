@@ -29,9 +29,7 @@ class InvoiceArchive:
             if not path.resolve().is_relative_to(self.root):
                 raise ValueError
         except (OSError, RuntimeError, ValueError) as err:
-            raise InvoiceArchiveUnavailable(
-                "Archivio NAS delle fatture non disponibile o percorso non valido"
-            ) from err
+            raise InvoiceArchiveUnavailable("Archivio NAS delle fatture non disponibile o percorso non valido") from err
         return path
 
 
