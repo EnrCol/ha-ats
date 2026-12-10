@@ -13,7 +13,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 
 CURRENCY_EURO = "€"
-from .const import DOMAIN
+from .const import DEPRECATED_METRICS, DOMAIN
 
 def _device_info(coordinator, entry_id: str) -> DeviceInfo:
     return DeviceInfo(
@@ -111,6 +111,10 @@ def _invoice_history(invoices: list[dict]) -> dict:
                 "scadenza": _display_date(invoice.get("ExpirationDate")),
                 "stato": invoice.get("StatusText"),
                 "importo_pagato": paid,
+                # Also here so that the "Dettagli" sensors (being removed) are not needed.
+                "residuo": _number(_first(invoice, "RemainingAmount", "RemainigAmount")),
+                "pagata": invoice.get("Payed"),
+                "da_pagare": False if invoice.get("Payed") is True else invoice.get("ToPay"),
             },
         ))
 
@@ -296,6 +300,9 @@ class ATSAggregateSensor(CoordinatorEntity, SensorEntity):
         if unit == CURRENCY_EURO or metric in ("active_supplies", "total_supplies", "invoice_count", "unpaid_count", "annual_consumption_forecast"):
             self._attr_state_class = SensorStateClass.MEASUREMENT
         self._attr_extra_state_attributes = {}
+        if metric in DEPRECATED_METRICS:
+            # Being removed: not created enabled on new installs (existing ones stay as they are).
+            self._attr_entity_registry_enabled_default = False
 
     @property
     def suggested_object_id(self) -> str:

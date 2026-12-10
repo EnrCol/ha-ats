@@ -1,6 +1,10 @@
 {
   "domain": "ats",
   "name": "Alto Trevigiano Servizi (ATS)",
+  "after_dependencies": [
+    "automation",
+    "script"
+  ],
   "codeowners": [
     "@EnrCol"
   ],

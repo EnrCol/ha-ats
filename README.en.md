@@ -144,3 +144,15 @@ The v0.4.2-beta.1 live-account test on Home Assistant Test verified username/pas
 - [Report issues](https://github.com/EnrCol/ha-ats/issues)
 
 When reporting an issue, include HA version, ATS version, symptoms and redacted diagnostics; never include personal account or invoice details.
+
+## Scope and maintenance
+
+This integration is considered **complete**. Future work covers only:
+
+- bugs and regressions;
+- changes to the supplier's portal;
+- compatibility with new Home Assistant releases;
+- features genuinely useful to a significant number of users.
+
+Customizations for single cases, or new configuration options that add complexity without a
+general benefit, are not accepted. The goal is an integration that is reliable and simple to maintain.

@@ -38,7 +38,7 @@
       "invalid_supplies": "Seleziona almeno una delle utenze elencate."
     },
     "abort": {
-      "already_configured": "L'integrazione ATS è già configurata.",
+      "already_configured": "Questo account ATS è già configurato.",
       "reauth_not_supported": "Questa configurazione usa soltanto un cookie manuale; modifica il cookie nelle opzioni.",
       "reauth_successful": "Credenziali ATS aggiornate."
     }
@@ -59,6 +59,16 @@
         },
         "description": "Puoi cambiare intervallo e percorsi API. Le credenziali sono memorizzate nella configurazione dell'integrazione, non nelle opzioni."
       }
+    }
+  },
+  "issues": {
+    "legacy_options": {
+      "title": "ATS: configurazione manuale in dismissione",
+      "description": "Questo account ATS usa il cookie manuale, percorsi API scritti a mano o un indirizzo del portale diverso da quello predefinito. La prossima versione toglie queste opzioni: rimuovi e aggiungi di nuovo l'integrazione con username e password dello Sportello Online, che rileva da sola cliente e utenze."
+    },
+    "deprecated_sensors": {
+      "title": "ATS: sensori \"Dettagli\" in dismissione",
+      "description": "La prossima versione toglie {entities}, usati da {items}. Gli stessi dati (scadenza, importo, residuo, pagata, da_pagare) sono nell'attributo storico_fatture di {replacement}: aggiorna automazioni e script prima di aggiornare l'integrazione."
     }
   }
 }

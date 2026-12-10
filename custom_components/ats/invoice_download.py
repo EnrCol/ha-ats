@@ -18,6 +18,7 @@ from homeassistant.core import HomeAssistant
 
 from .auth import MODE_COOKIE, _HiddenFormFields
 from .invoice_archive import InvoiceArchive, InvoiceArchiveUnavailable, load_invoice_archive
+from .const import USER_AGENT
 
 _PDF_ROOT = Path("/media/ats/fatture")
 _PDF_MAX_BYTES = 20 * 1024 * 1024
@@ -125,7 +126,7 @@ async def _fetch_pdf(coordinator, number: str, supply: str) -> bytes:
     )
     headers = {
         "Referer": coordinator.base_url.rstrip("/") + "/",
-        "User-Agent": "HomeAssistant-ATS/0.4.0",
+        "User-Agent": USER_AGENT,
     }
     if coordinator.mode == MODE_COOKIE:
         headers["Cookie"] = coordinator.cookie

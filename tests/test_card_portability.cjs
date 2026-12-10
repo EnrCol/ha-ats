@@ -8,6 +8,8 @@ const vm = require("node:vm");
 
 const classes = new Map();
 const sandbox = {
+  // Frontend registry already in place: the card is defined at once.
+  window: { CustomElementRegistryPolyfill: true },
   HTMLElement: class {
     attachShadow() {
       this.shadowRoot = {};
