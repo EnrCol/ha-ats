@@ -147,3 +147,16 @@ Il collaudo con account reale della v0.4.2-beta.1 su Home Assistant Test ha veri
 - [Problemi e richieste](https://github.com/EnrCol/ha-ats/issues)
 
 Per un problema indica versione di Home Assistant, release ATS, sintomo ed eventuali log **ripuliti dai dati sensibili**.
+
+## Ambito e manutenzione
+
+Questa integrazione è considerata **completa**. Gli interventi futuri riguardano solo:
+
+- bug e regressioni;
+- modifiche del portale del fornitore;
+- compatibilità con le nuove versioni di Home Assistant;
+- funzionalità realmente utili a un numero significativo di utenti.
+
+Non vengono accettate personalizzazioni per singoli casi o nuove opzioni di configurazione
+che aumentano la complessità senza un beneficio generale. L'obiettivo è un'integrazione
+affidabile e semplice da mantenere.
