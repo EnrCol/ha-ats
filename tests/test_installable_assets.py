@@ -12,7 +12,7 @@ INTEGRATION = ROOT / "custom_components" / "ats"
 
 def test_manifest_and_frontend_asset_in_installed_integration():
     manifest = json.loads((INTEGRATION / "manifest.json").read_text())
-    assert manifest["version"] == "0.4.5b1"
+    assert manifest["version"] == "0.4.5b2"
     assert manifest["codeowners"] == ["@EnrCol"]
     assert manifest["documentation"] == "https://github.com/EnrCol/ha-ats"
     assert manifest["issue_tracker"] == "https://github.com/EnrCol/ha-ats/issues"

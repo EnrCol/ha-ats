@@ -61,8 +61,8 @@ test("rejects foreign, wrong, unsigned or altered attachment URL", async () => {
     assert.equal(clicked.length, 0);
   }
 });
-test("signing failure falls back to authenticated fetch; alternate skips signing", async () => {
-  for (const alternate of [false, true]) {
+test("signing failure falls back to authenticated fetch", async () => {
+  for (const alternate of [false]) {
     const c = instance();
     let signs = 0, fetches = 0;
     c._hass = {
@@ -75,8 +75,8 @@ test("signing failure falls back to authenticated fetch; alternate skips signing
       }
     };
     const btn = {textContent: "Scarica PDF", disabled: false};
-    await c._openPdf(2026, "INV_1", btn, true, alternate);
-    assert.equal(signs, alternate ? 0 : 1);
+    await c._openPdf(2026, "INV_1", btn, true);
+    assert.equal(signs, 1);
     assert.equal(fetches, 1);
     assert.match(c._message.textContent, /HTTP 403/);
     assert.equal(btn.disabled, false);
@@ -91,12 +91,12 @@ test("diagnostics distinguish HTTP, proxy response and timeout", () => {
   assert.doesNotMatch(c._pdfError(new Error("private secret"), false), /secret/);
 });
 
-test("default uses native download and explicit alternate preserves blob download", async () => {
+test("default uses native download; signing failure preserves blob download", async () => {
   for (const alternate of [false, true]) {
     const c = instance();
     let signs = 0, fetches = 0;
     c._hass = {
-      callWS: async () => {signs++; return {path: path + "?download=1&authSig=fake"};},
+      callWS: async () => {signs++; if (alternate) throw new Error("sign unavailable"); return {path: path + "?download=1&authSig=fake"};},
       fetchWithAuth: async () => {
         fetches++;
         return {ok: true, headers: {get: () => "application/pdf"},
@@ -105,8 +105,8 @@ test("default uses native download and explicit alternate preserves blob downloa
     };
     clicked.length = 0;
     const btn = {textContent: "Scarica PDF", disabled: false};
-    await c._openPdf(2026, "INV_1", btn, true, alternate);
-    assert.equal(signs, alternate ? 0 : 1);
+    await c._openPdf(2026, "INV_1", btn, true);
+    assert.equal(signs, 1);
     assert.equal(fetches, alternate ? 1 : 0);
     assert.equal(clicked.length, 1);
     assert.equal(clicked[0].href, alternate ? "blob:test-pdf" : path + "?download=1&authSig=fake");

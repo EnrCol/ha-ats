@@ -38,6 +38,7 @@ from .invoice_download import (
     ATSInvoiceDownloadError,
     archive_supply_numbers,
     async_download_invoice,
+    async_fetch_invoice_pdf,
     invoice_filename,
     invoice_issued,
     nas_archive,
@@ -50,7 +51,7 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 
 class ATSInvoicePDFView(HomeAssistantView):
-    """Serve only locally archived ATS invoices to authenticated HA users."""
+    """Serve known ATS invoices to authenticated HA users, fetching missing PDFs on demand."""
 
     url = "/api/ats/invoice/{year}/{number}"
     name = "api:ats:invoice"
@@ -75,6 +76,7 @@ class ATSInvoicePDFView(HomeAssistantView):
         matched_supply = None
         matched_coordinator = None
         matched_issued = None
+        matched_invoice = None
         for coordinator in self._hass.data.get(DOMAIN, {}).values():
             for invoice in (coordinator.data or {}).get("invoices") or []:
                 if invoice.get("PdfExist") is not True:
@@ -86,6 +88,7 @@ class ATSInvoicePDFView(HomeAssistantView):
                 if invoice_number == number and str(invoice_year) == year:
                     matching_invoice = True
                     matched_issued = invoice_issued(invoice)
+                    matched_invoice = invoice
                     matched_supply = invoice_supply
                     matched_coordinator = coordinator
                     break
@@ -96,7 +99,8 @@ class ATSInvoicePDFView(HomeAssistantView):
 
         try:
             archive = await nas_archive(self._hass)
-            if archive is not None and matched_supply not in archive_supply_numbers(matched_coordinator, archive):
+            excluded = archive is not None and matched_supply not in archive_supply_numbers(matched_coordinator, archive)
+            if excluded:
                 archive = None  # make existing historic local copies readable without archiving them
             if archive is None:
                 filename = _PDF_ROOT / year / (number + ".pdf")
@@ -113,20 +117,34 @@ class ATSInvoicePDFView(HomeAssistantView):
                 and filename.resolve().is_relative_to(root.resolve())
             )
 
+        disposition = "attachment" if request is not None and request.query.get("download") == "1" else "inline"
+        headers = {
+            "Content-Type": "application/pdf",
+            "Content-Disposition": f'{disposition}; filename="{number}.pdf"',
+            "Cache-Control": "no-store, private",
+            "X-Content-Type-Options": "nosniff",
+            "Referrer-Policy": "no-referrer",
+        }
+        if not await self._hass.async_add_executor_job(
+            lambda: filename.resolve().is_relative_to(root.resolve()) and not filename.is_symlink()
+        ):
+            raise web.HTTPNotFound()
+        if not await self._hass.async_add_executor_job(_allowed_file):
+            lock = self._hass.data.setdefault(_DOWNLOAD_LOCK, asyncio.Lock())
+            try:
+                async with lock:
+                    if not await self._hass.async_add_executor_job(_allowed_file):
+                        if excluded:
+                            # Explicit viewing is permitted; never archive an excluded supply.
+                            data = await async_fetch_invoice_pdf(matched_coordinator, matched_invoice)
+                            return web.Response(body=data, headers=headers)
+                        await async_download_invoice(self._hass, matched_coordinator, matched_invoice, archive)
+            except ATSInvoiceDownloadError as err:
+                raise web.HTTPServiceUnavailable(text=str(err)) from None
         if not await self._hass.async_add_executor_job(_allowed_file):
             raise web.HTTPNotFound()
+        return web.FileResponse(filename, headers=headers)
 
-        disposition = "attachment" if request is not None and request.query.get("download") == "1" else "inline"
-        return web.FileResponse(
-            filename,
-            headers={
-                "Content-Type": "application/pdf",
-                "Content-Disposition": f'{disposition}; filename="{number}.pdf"',
-                "Cache-Control": "no-store, private",
-                "X-Content-Type-Options": "nosniff",
-                "Referrer-Policy": "no-referrer",
-            },
-        )
 
 
 async def _async_download_for(hass: HomeAssistant, coordinator, number: str, download_lock: asyncio.Lock) -> None:
@@ -206,7 +224,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
             StaticPathConfig("/ats_static/pdfjs", str(Path(__file__).parent / "www" / "pdfjs"), True),
         ]
     )
-    card_url = "/ats_static/invoice-history-card.js?v=0.4.5b1"
+    card_url = "/ats_static/invoice-history-card.js?v=0.4.5b2"
     lovelace_data = hass.data.get(LOVELACE_DATA)
     resources = lovelace_data.resources if lovelace_data else None
     if isinstance(resources, ResourceStorageCollection):

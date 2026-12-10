@@ -82,7 +82,7 @@ title: Storico fatture ATS
 
 No `entity:` is required; the card finds the unique sensor with `ats_metric: invoice_count`, regardless of its area/device prefix. If the card finds several possible invoice sensors, an explicit `entity: sensor.YOUR_ACTUAL_ID` override remains available. The Markdown summary in both examples also identifies each metric dynamically using `integration_entities('ats')`.
 
-On first installation or update, hard-refresh the browser or restart the Companion App. In Lovelace **storage mode**, `/ats_static/invoice-history-card.js?v=0.4.5b1` is automatically registered/updated as a JavaScript module. In Lovelace **YAML resource mode**, manual module registration may be required if the automatic frontend fallback does not load it.
+On first installation or update, hard-refresh the browser or restart the Companion App. In Lovelace **storage mode**, `/ats_static/invoice-history-card.js?v=0.4.5b2` is automatically registered/updated as a JavaScript module. In Lovelace **YAML resource mode**, manual module registration may be required if the automatic frontend fallback does not load it.
 
 **Browser Mod or any separate third-party card is not required.**
 
@@ -90,12 +90,12 @@ On first installation or update, hard-refresh the browser or restart the Compani
 
 1. Use the **Scarica fatture ATS mancanti** button in the complete card, or call `ats.download_invoices`.
 2. With no arguments, it downloads missing available invoices; optionally pass `invoice_number` for a specific document.
-3. By default, files are saved under `/media/ats/fatture/YEAR/INVOICE_NUMBER.pdf`. Existing files are not overwritten. PDFs are downloaded **on demand**, not during ordinary sensor polling.
+3. By default, files are saved under `/media/ats/fatture/YEAR/INVOICE_NUMBER.pdf`. Existing files are not overwritten. PDFs are downloaded **on demand**, including when opening/downloading a missing document, not during ordinary sensor polling. Excluded supplies are served without archiving.
 4. In the invoice history select **Apri PDF** to display a document in HA, or **Scarica PDF** to save it on the device.
 
-PDF.js is bundled locally, without a CDN. **Scarica PDF** uses a short-lived HA-signed URL; **Download alternativo** retains the previous blob method. See [beta testing](docs/mobile-pdf-beta.md).
+PDF.js is bundled locally, without a CDN. **Scarica PDF** uses a short-lived HA-signed URL; The previous blob method is an internal fallback if signing fails. See [beta testing](docs/mobile-pdf-beta.md).
 
-The `GET /api/ats/invoice/{year}/{number}` endpoint requires HA authentication and validates that an invoice is known and present in the configured archive. The files are **not** served from public `/local` or `/config/www` paths. The `pdf_disponibile` attribute indicates availability at the **ATS portal**, not guaranteed prior local download.
+The `GET /api/ats/invoice/{year}/{number}` endpoint requires HA authentication and validates that an invoice is known and present in the configured archive or available from the portal on demand. The files are **not** served from public `/local` or `/config/www` paths. The `pdf_disponibile` attribute indicates availability at the **ATS portal**, not guaranteed prior local download.
 
 For Home Assistant Container, persist `/media` if you need PDFs to survive redeployment and include it in an appropriately protected backup.
 

@@ -1,8 +1,9 @@
-# Beta 0.4.5b1: download PDF da smartphone
+# Beta 0.4.5b2: download PDF da smartphone
 
-- Scarica PDF: URL firmato da Home Assistant, valido 120 secondi, stessa origine e risposta attachment.
-- Download alternativo: percorso precedente con blob autenticato, per confronto e fallback.
-- Apri PDF: visualizzatore interno PDF.js locale, nessuna richiesta a CDN.
-- Errori API più leggibili, timeout di recupero 60 secondi. Nessun PDF pubblico; controlli del backend invariati.
-- Testare app Companion e browser da Wi-Fi e rete mobile, indicando metodo di accesso, OS/app, pulsante usato ed eventuale errore. Non condividere URL firmati o bollette.
-- Rollback: reinstallare la release stabile precedente dal Marketplace/HACS, riavviare HA e ricaricare il frontend.
+- Apri PDF: visualizzatore interno PDF.js locale.
+- Scarica PDF: URL firmato HA valido 120 secondi, stessa origine, risposta attachment e nome originale.
+- Blob interno soltanto se la firma non è disponibile; eliminato il terzo pulsante dopo il collaudo Android.
+- Nessun PDF pubblico; controlli backend invariati. Nessun download automatico durante il polling.
+- Testare app Companion e browser via Wi-Fi e rete mobile, indicando metodo di accesso, OS/app, pulsante ed errore. Non condividere URL firmati o bollette.
+- Rollback: reinstallare la release stabile in HACS, riavviare HA e ricaricare il frontend.
+- ATS: recupero su richiesta del PDF mancante, archiviazione normale per utenze ammesse, nessun salvataggio per utenze escluse dal NAS.

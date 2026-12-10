@@ -291,6 +291,21 @@ async def async_download_invoice(
     if await hass.async_add_executor_job(destination.is_file):
         return False
 
+    pdf = await async_fetch_invoice_pdf(coordinator, invoice)
+
+    try:
+        return await hass.async_add_executor_job(_store_pdf, destination, pdf)
+    except ATSInvoiceDownloadError:
+        raise
+    except OSError:
+        raise ATSInvoiceDownloadError("Impossibile salvare il PDF nella cartella ATS configurata") from None
+
+
+async def async_fetch_invoice_pdf(coordinator, invoice: dict) -> bytes:
+    """Fetch a known invoice without changing archive configuration."""
+    if invoice.get("PdfExist") is not True:
+        raise ATSInvoiceDownloadError("PDF della fattura non disponibile sul portale ATS")
+    number, supply, _ = _invoice_identity(invoice)
     for attempt in range(2 if coordinator.uses_credentials else 1):
         try:
             pdf = await _fetch_pdf(coordinator, number, supply)
@@ -305,9 +320,4 @@ async def async_download_invoice(
     else:
         raise ATSInvoiceDownloadError("Impossibile recuperare il PDF ATS")
 
-    try:
-        return await hass.async_add_executor_job(_store_pdf, destination, pdf)
-    except ATSInvoiceDownloadError:
-        raise
-    except OSError:
-        raise ATSInvoiceDownloadError("Impossibile salvare il PDF nella cartella ATS configurata") from None
+    return pdf

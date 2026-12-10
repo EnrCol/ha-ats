@@ -145,10 +145,6 @@ class ATSInvoiceHistoryCard extends HTMLElement {
             download.addEventListener("click", () => this._openPdf(year, invoice.numero, download, true));
             buttons.appendChild(button);
             buttons.appendChild(download);
-            const alternate = this._e("button", "", "Download alternativo");
-            alternate.type = "button";
-            alternate.addEventListener("click", () => this._openPdf(year, invoice.numero, alternate, true, true));
-            buttons.appendChild(alternate);
             row.appendChild(buttons);
           } else {
             row.appendChild(this._e("span", "secondary",
@@ -164,7 +160,7 @@ class ATSInvoiceHistoryCard extends HTMLElement {
     this.shadowRoot.appendChild(card);
   }
 
-  async _openPdf(year, number, button, download, useBlob = false) {
+  async _openPdf(year, number, button, download) {
     const yearText = String(year);
     if (!/^[0-9]{4}$/.test(yearText) ||
         !/^[A-Za-z0-9_-]{1,128}$/.test(number)) {
@@ -187,13 +183,13 @@ class ATSInvoiceHistoryCard extends HTMLElement {
         throw new Error("Frontend HA senza fetchWithAuth");
       }
       const path = "/api/ats/invoice/" + yearText + "/" + encodeURIComponent(number);
-      if (download && !useBlob) {
+      if (download) {
         try {
           await this._downloadSigned(path, number + ".pdf");
-          this._message.textContent = "Richiesta di download inviata. Se il file non compare, usa Download alternativo.";
+          this._message.textContent = "Richiesta di download inviata.";
           return;
         } catch (_signError) {
-          this._message.textContent = "Download diretto non disponibile. Provo il metodo alternativo.";
+          this._message.textContent = "Firma non disponibile. Provo il download di riserva.";
         }
       }
       const response = await this._hass.fetchWithAuth(
@@ -285,7 +281,7 @@ class ATSInvoiceHistoryCard extends HTMLElement {
     if (message === "Risposta non PDF" || message === "Contenuto PDF non valido") {
       return message + ". Verifica anche eventuali redirect del proxy.";
     }
-    return "PDF non riuscito. Controlla la connessione o prova il download alternativo.";
+    return "PDF non riuscito. Controlla la connessione e riprova.";
   }
 
   async _loadPdfJs() {
