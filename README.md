@@ -86,7 +86,7 @@ title: Storico fatture ATS
 
 **Non occorre impostare `entity:`:** la card trova il sensore con `ats_metric: invoice_count` anche se Home Assistant gli assegna un ID come `sensor.locale_tecnico_ats_ats_fatture_presenti`. Se eccezionalmente ci sono più sensori di storico possibili, puoi specificare `entity: sensor.ID_REALE`. Il riepilogo Markdown degli esempi usa `integration_entities('ats')` e `ats_metric`, senza ID fissi.
 
-Dopo la prima installazione o un aggiornamento, esegui un refresh completo della pagina oppure chiudi e riapri la Companion App. Su Lovelace in modalità **storage**, il modulo `/ats_static/invoice-history-card.js?v=0.4.5b2` viene aggiunto/aggiornato automaticamente fra le risorse. In modalità **YAML**, se il caricamento frontend automatico non è disponibile, potrebbe essere necessario dichiarare quella risorsa come `module` nella configurazione Lovelace.
+Dopo la prima installazione o un aggiornamento, esegui un refresh completo della pagina oppure chiudi e riapri la Companion App. Su Lovelace in modalità **storage**, il modulo `/ats_static/invoice-history-card.js?v=0.4.5b3` viene aggiunto/aggiornato automaticamente fra le risorse. In modalità **YAML**, se il caricamento frontend automatico non è disponibile, potrebbe essere necessario dichiarare quella risorsa come `module` nella configurazione Lovelace.
 
 **Non serve Browser Mod**, né un'altra card di terze parti.
 
@@ -94,7 +94,7 @@ Dopo la prima installazione o un aggiornamento, esegui un refresh completo della
 
 1. Premi **Scarica fatture ATS mancanti** nella card completa oppure esegui l'azione `ats.download_invoices`.
 2. L'azione, senza parametri, scarica i PDF disponibili sul portale che non sono ancora nell'archivio configurato; con `invoice_number` permette di richiedere una singola fattura.
-3. Di default i documenti sono salvati in `/media/ats/fatture/ANNO/NUMERO.pdf`. I file già esistenti non vengono sovrascritti. **Non è previsto il download automatico a ogni aggiornamento dei sensori.** Se il PDF manca, Apri PDF e Scarica PDF lo recuperano su richiesta. Le utenze escluse dal NAS sono servite senza archiviazione.
+3. Di default i documenti sono salvati in `/media/ats/fatture/UTENZA/ANNO/AAAA-MM-GG-bolletta-acqua-ats-NUMERO.pdf`. I file già esistenti non vengono sovrascritti. **Non è previsto il download automatico a ogni aggiornamento dei sensori.** Se il PDF manca, Apri PDF e Scarica PDF lo recuperano su richiesta. Le utenze escluse dal NAS sono servite senza archiviazione.
 4. Nello storico apri un documento con **Apri PDF** oppure usa **Scarica PDF** per salvarlo sul dispositivo.
 
 Il viewer usa PDF.js incluso nell'integrazione, senza CDN. **Scarica PDF** usa un URL HA firmato temporaneo; Il metodo blob resta un fallback interno se la firma non è disponibile. Vedi [collaudo beta](docs/mobile-pdf-beta.md).
@@ -126,7 +126,7 @@ Questa release applica `_unrecorded_attributes = frozenset({MATCH_ALL})` ai **19
 
 **Attenzione:** la modifica è **non retroattiva**. Gli attributi salvati dalle beta precedenti possono rimanere nel database Recorder e nei vecchi backup fino alla loro naturale eliminazione o a una pulizia dedicata. Il sensore mostra comunque i dettagli **in tempo reale** a qualunque utente HA che abbia accesso a quelle entità; escludere dal Recorder non è una misura di controllo degli accessi.
 
-I file `/media/ats/fatture/ANNO/NUMERO.pdf` contengono potenzialmente **nome, indirizzo, codice fiscale, importi e altri dati personali** presenti nella bolletta completa. Sono conservati in locale e non sono resi pubblici in `/local`, ma possono essere letti da utenti autorizzati di Home Assistant, da chi accede al filesystem, al Media browser (ove supportato), agli snapshot o ai backup. Proteggi questi accessi, includi `/media` nel backup solo quando necessario e applica una conservazione adeguata.
+I file `/media/ats/fatture/UTENZA/ANNO/AAAA-MM-GG-bolletta-acqua-ats-NUMERO.pdf` contengono potenzialmente **nome, indirizzo, codice fiscale, importi e altri dati personali** presenti nella bolletta completa. Sono conservati in locale e non sono resi pubblici in `/local`, ma possono essere letti da utenti autorizzati di Home Assistant, da chi accede al filesystem, al Media browser (ove supportato), agli snapshot o ai backup. Proteggi questi accessi, includi `/media` nel backup solo quando necessario e applica una conservazione adeguata.
 
 ## Sicurezza e limiti
 

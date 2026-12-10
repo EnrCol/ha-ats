@@ -11,6 +11,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "custom_components"))
 import ats
+from ats import invoice_download
 
 
 class FakeServices:
@@ -46,6 +47,7 @@ def invoice(number="INV_1", year=2026, *, pdf_exist=True):
 @pytest.mark.asyncio
 async def test_pdf_endpoint_accepts_only_known_pdf_in_private_archive(tmp_path, monkeypatch):
     monkeypatch.setattr(ats, "_PDF_ROOT", tmp_path)
+    monkeypatch.setattr(invoice_download, "_PDF_ROOT", tmp_path)
     dest = tmp_path / "2026" / "INV_1.pdf"
     dest.parent.mkdir()
     dest.write_bytes(b"%PDF-1.7 TEST")
@@ -54,18 +56,20 @@ async def test_pdf_endpoint_accepts_only_known_pdf_in_private_archive(tmp_path, 
     assert view.requires_auth is True
     response = await view.get(None, "2026", "INV_1")
     assert isinstance(response, web.FileResponse)
+    assert response._path == dest
     assert response.headers["Content-Type"] == "application/pdf"
     assert response.headers["Cache-Control"] == "no-store, private"
     assert response.headers["X-Content-Type-Options"] == "nosniff"
     assert response.headers["Content-Disposition"].startswith("inline;")
     response = await view.get(SimpleNamespace(query={"download": "1"}), "2026", "INV_1")
-    assert response.headers["Content-Disposition"] == 'attachment; filename="INV_1.pdf"'
+    assert response.headers["Content-Disposition"] == 'attachment; filename="2026-05-19-bolletta-acqua-ats-INV_1.pdf"'
     assert response.headers["Referrer-Policy"] == "no-referrer"
 
 
 @pytest.mark.asyncio
 async def test_pdf_endpoint_rejects_unknown_invoice_and_wrong_year(tmp_path, monkeypatch):
     monkeypatch.setattr(ats, "_PDF_ROOT", tmp_path)
+    monkeypatch.setattr(invoice_download, "_PDF_ROOT", tmp_path)
     (tmp_path / "2026").mkdir()
     (tmp_path / "2026" / "INV_1.pdf").write_bytes(b"%PDF-1.7 TEST")
     view = ats.ATSInvoicePDFView(FakeHass([invoice()], tmp_path))
@@ -95,12 +99,13 @@ async def test_pdf_endpoint_fetches_missing_local_file_once(tmp_path, monkeypatc
         response = await view.get(None, "2026", "INV_1")
         assert isinstance(response, web.FileResponse)
     assert fetch.await_count == 1
-    assert (tmp_path / "2026" / "INV_1.pdf").read_bytes() == b"%PDF-1.7 TEST"
+    assert (tmp_path / "SUPPLY_1" / "2026" / "2026-05-19-bolletta-acqua-ats-INV_1.pdf").read_bytes() == b"%PDF-1.7 TEST"
 
 
 @pytest.mark.asyncio
 async def test_pdf_endpoint_rejects_portal_pdf_unavailable(tmp_path, monkeypatch):
     monkeypatch.setattr(ats, "_PDF_ROOT", tmp_path)
+    monkeypatch.setattr(invoice_download, "_PDF_ROOT", tmp_path)
     (tmp_path / "2026").mkdir()
     (tmp_path / "2026" / "INV_1.pdf").write_bytes(b"%PDF-1.7 TEST")
     view = ats.ATSInvoicePDFView(FakeHass([invoice(pdf_exist=False)], tmp_path))
@@ -138,7 +143,7 @@ async def test_clean_install_registers_lovelace_resource():
 
     collection.async_create_item.assert_awaited_once_with({
         "res_type": "module",
-        "url": "/ats_static/invoice-history-card.js?v=0.4.5b2",
+        "url": "/ats_static/invoice-history-card.js?v=0.4.5b3",
     })
     assert not fallback
     assert len(paths) == 2
@@ -161,7 +166,7 @@ async def test_lovelace_resource_idempotent():
     collection.async_get_info = AsyncMock(return_value={"resources": 1})
     collection.async_items.return_value = [{
         "id": "same", "type": "module",
-        "url": "/ats_static/invoice-history-card.js?v=0.4.5b2",
+        "url": "/ats_static/invoice-history-card.js?v=0.4.5b3",
     }]
     collection.async_create_item = AsyncMock()
     hass = SimpleNamespace(
@@ -199,7 +204,7 @@ async def test_lovelace_resource_updated_on_version_upgrade():
     collection.async_update_item.assert_awaited_once_with(
         "existing-resource", {
             "res_type": "module",
-            "url": "/ats_static/invoice-history-card.js?v=0.4.5b2",
+            "url": "/ats_static/invoice-history-card.js?v=0.4.5b3",
         }
     )
 
@@ -221,7 +226,7 @@ async def test_yaml_lovelace_fallback_registers_frontend_module():
         assert await ats.async_setup(hass, {})
     finally:
         ats.add_extra_js_url = original
-    assert urls == ["/ats_static/invoice-history-card.js?v=0.4.5b2"]
+    assert urls == ["/ats_static/invoice-history-card.js?v=0.4.5b3"]
 
 
 @pytest.mark.asyncio
@@ -239,6 +244,7 @@ async def test_invoice_uses_nas_alias_only_for_configured_supply(tmp_path, monke
     settings.write_text(json.dumps({"ats": {"root": str(root), "supplies": ["HOUSE_POD"]}}))
     monkeypatch.setattr(invoice_archive, "_SHARE", share)
     monkeypatch.setattr(ats, "_PDF_ROOT", tmp_path / "legacy")
+    monkeypatch.setattr(invoice_download, "_PDF_ROOT", tmp_path / "legacy")
 
     current = ats.ATSInvoicePDFView(FakeHass([invoice()], tmp_path))
     response = await current.get(None, "2026", "INV_1")
@@ -327,6 +333,7 @@ async def test_native_signed_download_is_authenticated(hass, hass_client_no_auth
     from homeassistant.components.http.auth import async_sign_path
 
     monkeypatch.setattr(ats, "_PDF_ROOT", tmp_path)
+    monkeypatch.setattr(invoice_download, "_PDF_ROOT", tmp_path)
     dest = tmp_path / "2026" / "INV_1.pdf"
     dest.parent.mkdir()
     dest.write_bytes(b"%PDF-1.7 TEST")
@@ -344,7 +351,7 @@ async def test_native_signed_download_is_authenticated(hass, hass_client_no_auth
     assert (await client.get(signed.replace("INV_1", "INV_2"))).status == 401
     response = await client.get(signed)
     assert response.status == 200 and await response.read() == b"%PDF-1.7 TEST"
-    assert response.headers["Content-Disposition"] == 'attachment; filename="INV_1.pdf"'
+    assert response.headers["Content-Disposition"] == 'attachment; filename="2026-05-19-bolletta-acqua-ats-INV_1.pdf"'
     assert response.headers["Cache-Control"] == "no-store, private"
 
 async def test_missing_nas_pdf_is_archived_once_for_concurrent_requests(tmp_path, monkeypatch):
@@ -376,8 +383,9 @@ async def test_pdf_endpoint_does_not_follow_external_symlink(tmp_path, monkeypat
     root.mkdir()
     other = tmp_path / "other"
     other.mkdir()
-    (root / "2026").symlink_to(other, target_is_directory=True)
+    (root / "SUPPLY_1").symlink_to(other, target_is_directory=True)
     monkeypatch.setattr(ats, "_PDF_ROOT", root)
+    monkeypatch.setattr(invoice_download, "_PDF_ROOT", root)
     fetch = AsyncMock()
     monkeypatch.setattr(ats, "async_download_invoice", fetch)
     view = ats.ATSInvoicePDFView(FakeHass([invoice()], tmp_path))

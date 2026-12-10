@@ -312,6 +312,11 @@ async def async_download_invoice(
     if archive is not None and supply not in archive_supply_numbers(coordinator, archive):
         raise ATSInvoiceDownloadError("Utenza esclusa dall’archiviazione ordinaria")
     destination = await invoice_filename(hass, archive, str(year), number, invoice_issued(invoice), supply)
+    root = archive.root if archive else _PDF_ROOT
+    if not await hass.async_add_executor_job(
+        lambda: destination.resolve().is_relative_to(root.resolve()) and not destination.is_symlink()
+    ):
+        raise ATSInvoiceDownloadError("Percorso PDF ATS non valido")
     if await hass.async_add_executor_job(destination.is_file):
         return False
 
