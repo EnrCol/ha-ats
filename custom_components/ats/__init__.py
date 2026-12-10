@@ -13,6 +13,7 @@ from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady, HomeAssistantError
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import issue_registry as ir
 
 from .const import (
     CONF_BASE_URL,
@@ -27,6 +28,7 @@ from .const import (
 )
 from .card_resource import async_register_card, async_unregister_card
 from .coordinator import ATSCoordinator
+from .deprecations import async_setup_deprecation_checks
 from .invoice_download import (
     _PDF_ROOT,
     _SAFE_NAME,
@@ -306,6 +308,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    async_setup_deprecation_checks(hass, entry)
 
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
     return True
@@ -324,6 +327,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Last ATS account removed: drop the dashboard resource of the bundled card."""
+    for issue in (f"legacy_options_{entry.entry_id}", f"deprecated_sensors_{entry.entry_id}"):
+        ir.async_delete_issue(hass, DOMAIN, issue)
     if not any(
         other.entry_id != entry.entry_id for other in hass.config_entries.async_entries(DOMAIN)
     ):

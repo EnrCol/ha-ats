@@ -60,5 +60,15 @@
         "description": "Puoi cambiare intervallo e percorsi API. Le credenziali sono memorizzate nella configurazione dell'integrazione, non nelle opzioni."
       }
     }
+  },
+  "issues": {
+    "legacy_options": {
+      "title": "ATS: configurazione manuale in dismissione",
+      "description": "Questo account ATS usa il cookie manuale, percorsi API scritti a mano o un indirizzo del portale diverso da quello predefinito. La prossima versione toglie queste opzioni: rimuovi e aggiungi di nuovo l'integrazione con username e password dello Sportello Online, che rileva da sola cliente e utenze."
+    },
+    "deprecated_sensors": {
+      "title": "ATS: sensori \"Dettagli\" in dismissione",
+      "description": "La prossima versione toglie {entities}, usati da {items}. Gli stessi dati (scadenza, importo, residuo, pagata, da_pagare) sono nell'attributo storico_fatture di {replacement}: aggiorna automazioni e script prima di aggiornare l'integrazione."
+    }
   }
 }

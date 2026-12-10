@@ -13,3 +13,10 @@ MAX_SCAN_INTERVAL = 1440
 PLATFORMS = ["sensor"]
 # No version number: it went stale at every release.
 USER_AGENT = "HomeAssistant-ATS"
+# Raw "Dettagli" sensors, replaced by the invoice history attributes: removed in the next release.
+# metric -> unique_id key
+DEPRECATED_METRICS = {
+    "supply_details": "active_supply_details",
+    "invoice_details": "invoice_details",
+    "reading_details": "reading_details",
+}

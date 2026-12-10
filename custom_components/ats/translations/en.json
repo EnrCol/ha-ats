@@ -60,5 +60,15 @@
         "description": "You can change the interval and the API paths. Credentials are stored in the integration configuration, not in the options."
       }
     }
+  },
+  "issues": {
+    "legacy_options": {
+      "title": "ATS: manual setup being removed",
+      "description": "This ATS account uses the manual cookie, hand-written API paths or a portal address other than the default one. The next release removes these options: remove the integration and add it again with the username and password of the online customer area, which detects customer and supplies by itself."
+    },
+    "deprecated_sensors": {
+      "title": "ATS: \"Dettagli\" sensors being removed",
+      "description": "The next release removes {entities}, used by {items}. The same data (due date, amount, remaining, paid, to pay) is in the storico_fatture attribute of {replacement}: update automations and scripts before updating the integration."
+    }
   }
 }
