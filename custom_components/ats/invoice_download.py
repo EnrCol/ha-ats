@@ -255,11 +255,35 @@ def nas_relative_name(year: str, number: str, issued: datetime | None) -> str:
     return f"{year}/{issued.date().isoformat()}-bolletta-acqua-ats-{number}.pdf"
 
 
+def download_name(number: str, issued: datetime | None) -> str:
+    """Readable file name: AAAA-MM-GG-bolletta-acqua-ats-<numero>.pdf."""
+    if issued is None:
+        return f"{number}.pdf"
+    return f"{issued.date().isoformat()}-bolletta-acqua-ats-{number}.pdf"
+
+
+def local_relative_name(year: str, number: str, supply: str, issued: datetime | None) -> str:
+    """Local media name: <utenza>/ANNO/AAAA-MM-GG-bolletta-acqua-ats-<numero>.pdf."""
+    return f"{supply}/{year}/{download_name(number, issued)}"
+
+
 async def invoice_filename(
-    hass: HomeAssistant, archive: InvoiceArchive | None, year: str, number: str, issued: datetime | None = None
+    hass: HomeAssistant, archive: InvoiceArchive | None, year: str, number: str,
+    issued: datetime | None = None, supply: str | None = None,
 ) -> Path:
     if archive is None:
-        return _PDF_ROOT / f"{year}/{number}.pdf"
+        legacy = _PDF_ROOT / f"{year}/{number}.pdf"
+        if not supply or not _SAFE_NAME.fullmatch(supply):
+            return legacy
+        current = _PDF_ROOT / local_relative_name(year, number, supply, issued)
+
+        def _resolve_local() -> Path:
+            # Files saved before the utenza folder keep working until they are renamed.
+            if not current.is_file() and legacy.is_file():
+                return legacy
+            return current
+
+        return await hass.async_add_executor_job(_resolve_local)
     relative = nas_relative_name(year, number, issued)
     legacy = f"{year}/{number}.pdf"
 
@@ -287,7 +311,7 @@ async def async_download_invoice(
     number, supply, year = _invoice_identity(invoice)
     if archive is not None and supply not in archive_supply_numbers(coordinator, archive):
         raise ATSInvoiceDownloadError("Utenza esclusa dall’archiviazione ordinaria")
-    destination = await invoice_filename(hass, archive, str(year), number, invoice_issued(invoice))
+    destination = await invoice_filename(hass, archive, str(year), number, invoice_issued(invoice), supply)
     if await hass.async_add_executor_job(destination.is_file):
         return False
 

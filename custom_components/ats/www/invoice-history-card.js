@@ -136,13 +136,14 @@ class ATSInvoiceHistoryCard extends HTMLElement {
 
           if (invoice.pdf_disponibile === true &&
               typeof invoice.numero === "string" && invoice.numero.length) {
+            const fileName = this._fileName(invoice);
             const buttons = this._e("div", "pdf-actions");
             const button = this._e("button", "", "Apri PDF");
             button.type = "button";
-            button.addEventListener("click", () => this._openPdf(year, invoice.numero, button, false));
+            button.addEventListener("click", () => this._openPdf(year, invoice.numero, button, false, fileName));
             const download = this._e("button", "", "Scarica PDF");
             download.type = "button";
-            download.addEventListener("click", () => this._openPdf(year, invoice.numero, download, true));
+            download.addEventListener("click", () => this._openPdf(year, invoice.numero, download, true, fileName));
             buttons.appendChild(button);
             buttons.appendChild(download);
             row.appendChild(buttons);
@@ -160,7 +161,19 @@ class ATSInvoiceHistoryCard extends HTMLElement {
     this.shadowRoot.appendChild(card);
   }
 
-  async _openPdf(year, number, button, download) {
+  _fileName(invoice) {
+    // Same name as the server: AAAA-MM-GG-bolletta-acqua-ats-<numero>.pdf
+    const number = String(invoice.numero || "");
+    const text = String(invoice.emissione || "").trim();
+    let iso = null;
+    let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(text);
+    if (m) iso = m[1] + "-" + m[2] + "-" + m[3];
+    m = /^(\d{2})[-/](\d{2})[-/](\d{4})$/.exec(text);
+    if (m) iso = m[3] + "-" + m[2] + "-" + m[1];
+    return iso ? iso + "-bolletta-acqua-ats-" + number + ".pdf" : number + ".pdf";
+  }
+
+  async _openPdf(year, number, button, download, fileName) {
     const yearText = String(year);
     if (!/^[0-9]{4}$/.test(yearText) ||
         !/^[A-Za-z0-9_-]{1,128}$/.test(number)) {
@@ -168,6 +181,8 @@ class ATSInvoiceHistoryCard extends HTMLElement {
       this._message.classList.add("error");
       return;
     }
+    const saveAs = /^[A-Za-z0-9_.-]{1,160}\.pdf$/.test(String(fileName || ""))
+      ? fileName : number + ".pdf";
 
     const originalLabel = button.textContent;
     button.disabled = true;
@@ -185,7 +200,7 @@ class ATSInvoiceHistoryCard extends HTMLElement {
       const path = "/api/ats/invoice/" + yearText + "/" + encodeURIComponent(number);
       if (download) {
         try {
-          await this._downloadSigned(path, number + ".pdf");
+          await this._downloadSigned(path, saveAs);
           this._message.textContent = "Richiesta di download inviata.";
           return;
         } catch (_signError) {
@@ -214,7 +229,7 @@ class ATSInvoiceHistoryCard extends HTMLElement {
         blobUrl = URL.createObjectURL(pdf);
         const anchor = document.createElement("a");
         anchor.href = blobUrl;
-        anchor.download = number + ".pdf";
+        anchor.download = saveAs;
         anchor.style.display = "none";
         this.shadowRoot.appendChild(anchor);
         anchor.click();
@@ -223,7 +238,7 @@ class ATSInvoiceHistoryCard extends HTMLElement {
         setTimeout(() => URL.revokeObjectURL(later), 120000);
         blobUrl = null;
       } else {
-        await this._viewPdfWithPdfJs(pdf, number);
+        await this._viewPdfWithPdfJs(pdf, number, saveAs);
       }
     } catch (_error) {
       if (blobUrl) URL.revokeObjectURL(blobUrl);
@@ -301,7 +316,7 @@ class ATSInvoiceHistoryCard extends HTMLElement {
     return ATSInvoiceHistoryCard._pdfJsPromise;
   }
 
-  async _viewPdfWithPdfJs(pdfBlob, invoiceNumber) {
+  async _viewPdfWithPdfJs(pdfBlob, invoiceNumber, fileName) {
     // Native dialog stays in the same Android WebView; no external browser,
     // no blob: navigation and no publicly accessible file URL.
     if (this._pdfViewerDialog && this._pdfViewerDialog.open) {
@@ -341,7 +356,7 @@ class ATSInvoiceHistoryCard extends HTMLElement {
     top.className = "top";
     const heading = document.createElement("div");
     heading.className = "heading";
-    heading.textContent = "Fattura ATS " + invoiceNumber;
+    heading.textContent = fileName ? String(fileName).replace(/\.pdf$/i, "") : "Fattura ATS " + invoiceNumber;
     const close = document.createElement("button");
     close.type = "button";
     close.textContent = "Chiudi";

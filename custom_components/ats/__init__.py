@@ -39,6 +39,7 @@ from .invoice_download import (
     archive_supply_numbers,
     async_download_invoice,
     async_fetch_invoice_pdf,
+    download_name,
     invoice_filename,
     invoice_issued,
     nas_archive,
@@ -102,10 +103,9 @@ class ATSInvoicePDFView(HomeAssistantView):
             excluded = archive is not None and matched_supply not in archive_supply_numbers(matched_coordinator, archive)
             if excluded:
                 archive = None  # make existing historic local copies readable without archiving them
-            if archive is None:
-                filename = _PDF_ROOT / year / (number + ".pdf")
-            else:
-                filename = await invoice_filename(self._hass, archive, year, number, matched_issued)
+            filename = await invoice_filename(
+                self._hass, archive, year, number, matched_issued, matched_supply
+            )
         except ATSInvoiceDownloadError as err:
             raise web.HTTPServiceUnavailable(text=str(err)) from None
         root = archive.root if archive else _PDF_ROOT
@@ -120,7 +120,7 @@ class ATSInvoicePDFView(HomeAssistantView):
         disposition = "attachment" if request is not None and request.query.get("download") == "1" else "inline"
         headers = {
             "Content-Type": "application/pdf",
-            "Content-Disposition": f'{disposition}; filename="{number}.pdf"',
+            "Content-Disposition": f'{disposition}; filename="{download_name(number, matched_issued)}"',
             "Cache-Control": "no-store, private",
             "X-Content-Type-Options": "nosniff",
             "Referrer-Policy": "no-referrer",
@@ -224,7 +224,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
             StaticPathConfig("/ats_static/pdfjs", str(Path(__file__).parent / "www" / "pdfjs"), True),
         ]
     )
-    card_url = "/ats_static/invoice-history-card.js?v=0.4.5b2"
+    card_url = "/ats_static/invoice-history-card.js?v=0.4.5b3"
     lovelace_data = hass.data.get(LOVELACE_DATA)
     resources = lovelace_data.resources if lovelace_data else None
     if isinstance(resources, ResourceStorageCollection):
