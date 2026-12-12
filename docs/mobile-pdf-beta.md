@@ -1,4 +1,4 @@
-# Beta 0.4.5b3: download PDF da smartphone
+# 0.4.5: download PDF da smartphone (collaudato come beta 0.4.5b3)
 
 - Apri PDF: visualizzatore interno PDF.js locale.
 - Scarica PDF: URL firmato HA valido 120 secondi, stessa origine, risposta attachment e nome originale.
