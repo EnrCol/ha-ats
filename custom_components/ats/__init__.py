@@ -224,7 +224,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
             StaticPathConfig("/ats_static/pdfjs", str(Path(__file__).parent / "www" / "pdfjs"), True),
         ]
     )
-    card_url = "/ats_static/invoice-history-card.js?v=0.4.5b3"
+    card_url = "/ats_static/invoice-history-card.js?v=0.4.5"
     lovelace_data = hass.data.get(LOVELACE_DATA)
     resources = lovelace_data.resources if lovelace_data else None
     if isinstance(resources, ResourceStorageCollection):
