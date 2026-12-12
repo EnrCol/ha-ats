@@ -255,11 +255,35 @@ def nas_relative_name(year: str, number: str, issued: datetime | None) -> str:
     return f"{year}/{issued.date().isoformat()}-bolletta-acqua-ats-{number}.pdf"
 
 
+def download_name(number: str, issued: datetime | None) -> str:
+    """Readable file name: AAAA-MM-GG-bolletta-acqua-ats-<numero>.pdf."""
+    if issued is None:
+        return f"{number}.pdf"
+    return f"{issued.date().isoformat()}-bolletta-acqua-ats-{number}.pdf"
+
+
+def local_relative_name(year: str, number: str, supply: str, issued: datetime | None) -> str:
+    """Local media name: <utenza>/ANNO/AAAA-MM-GG-bolletta-acqua-ats-<numero>.pdf."""
+    return f"{supply}/{year}/{download_name(number, issued)}"
+
+
 async def invoice_filename(
-    hass: HomeAssistant, archive: InvoiceArchive | None, year: str, number: str, issued: datetime | None = None
+    hass: HomeAssistant, archive: InvoiceArchive | None, year: str, number: str,
+    issued: datetime | None = None, supply: str | None = None,
 ) -> Path:
     if archive is None:
-        return _PDF_ROOT / f"{year}/{number}.pdf"
+        legacy = _PDF_ROOT / f"{year}/{number}.pdf"
+        if not supply or not _SAFE_NAME.fullmatch(supply):
+            return legacy
+        current = _PDF_ROOT / local_relative_name(year, number, supply, issued)
+
+        def _resolve_local() -> Path:
+            # Files saved before the utenza folder keep working until they are renamed.
+            if not current.is_file() and legacy.is_file():
+                return legacy
+            return current
+
+        return await hass.async_add_executor_job(_resolve_local)
     relative = nas_relative_name(year, number, issued)
     legacy = f"{year}/{number}.pdf"
 
@@ -287,10 +311,30 @@ async def async_download_invoice(
     number, supply, year = _invoice_identity(invoice)
     if archive is not None and supply not in archive_supply_numbers(coordinator, archive):
         raise ATSInvoiceDownloadError("Utenza esclusa dall’archiviazione ordinaria")
-    destination = await invoice_filename(hass, archive, str(year), number, invoice_issued(invoice))
+    destination = await invoice_filename(hass, archive, str(year), number, invoice_issued(invoice), supply)
+    root = archive.root if archive else _PDF_ROOT
+    if not await hass.async_add_executor_job(
+        lambda: destination.resolve().is_relative_to(root.resolve()) and not destination.is_symlink()
+    ):
+        raise ATSInvoiceDownloadError("Percorso PDF ATS non valido")
     if await hass.async_add_executor_job(destination.is_file):
         return False
 
+    pdf = await async_fetch_invoice_pdf(coordinator, invoice)
+
+    try:
+        return await hass.async_add_executor_job(_store_pdf, destination, pdf)
+    except ATSInvoiceDownloadError:
+        raise
+    except OSError:
+        raise ATSInvoiceDownloadError("Impossibile salvare il PDF nella cartella ATS configurata") from None
+
+
+async def async_fetch_invoice_pdf(coordinator, invoice: dict) -> bytes:
+    """Fetch a known invoice without changing archive configuration."""
+    if invoice.get("PdfExist") is not True:
+        raise ATSInvoiceDownloadError("PDF della fattura non disponibile sul portale ATS")
+    number, supply, _ = _invoice_identity(invoice)
     for attempt in range(2 if coordinator.uses_credentials else 1):
         try:
             pdf = await _fetch_pdf(coordinator, number, supply)
@@ -305,9 +349,4 @@ async def async_download_invoice(
     else:
         raise ATSInvoiceDownloadError("Impossibile recuperare il PDF ATS")
 
-    try:
-        return await hass.async_add_executor_job(_store_pdf, destination, pdf)
-    except ATSInvoiceDownloadError:
-        raise
-    except OSError:
-        raise ATSInvoiceDownloadError("Impossibile salvare il PDF nella cartella ATS configurata") from None
+    return pdf

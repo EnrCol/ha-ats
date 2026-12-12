@@ -136,13 +136,14 @@ class ATSInvoiceHistoryCard extends HTMLElement {
 
           if (invoice.pdf_disponibile === true &&
               typeof invoice.numero === "string" && invoice.numero.length) {
+            const fileName = this._fileName(invoice);
             const buttons = this._e("div", "pdf-actions");
             const button = this._e("button", "", "Apri PDF");
             button.type = "button";
-            button.addEventListener("click", () => this._openPdf(year, invoice.numero, button, false));
+            button.addEventListener("click", () => this._openPdf(year, invoice.numero, button, false, fileName));
             const download = this._e("button", "", "Scarica PDF");
             download.type = "button";
-            download.addEventListener("click", () => this._openPdf(year, invoice.numero, download, true));
+            download.addEventListener("click", () => this._openPdf(year, invoice.numero, download, true, fileName));
             buttons.appendChild(button);
             buttons.appendChild(download);
             row.appendChild(buttons);
@@ -160,7 +161,19 @@ class ATSInvoiceHistoryCard extends HTMLElement {
     this.shadowRoot.appendChild(card);
   }
 
-  async _openPdf(year, number, button, download) {
+  _fileName(invoice) {
+    // Same name as the server: AAAA-MM-GG-bolletta-acqua-ats-<numero>.pdf
+    const number = String(invoice.numero || "");
+    const text = String(invoice.emissione || "").trim();
+    let iso = null;
+    let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(text);
+    if (m) iso = m[1] + "-" + m[2] + "-" + m[3];
+    m = /^(\d{2})[-/](\d{2})[-/](\d{4})$/.exec(text);
+    if (m) iso = m[3] + "-" + m[2] + "-" + m[1];
+    return iso ? iso + "-bolletta-acqua-ats-" + number + ".pdf" : number + ".pdf";
+  }
+
+  async _openPdf(year, number, button, download, fileName) {
     const yearText = String(year);
     if (!/^[0-9]{4}$/.test(yearText) ||
         !/^[A-Za-z0-9_-]{1,128}$/.test(number)) {
@@ -168,6 +181,8 @@ class ATSInvoiceHistoryCard extends HTMLElement {
       this._message.classList.add("error");
       return;
     }
+    const saveAs = /^[A-Za-z0-9_.-]{1,160}\.pdf$/.test(String(fileName || ""))
+      ? fileName : number + ".pdf";
 
     const originalLabel = button.textContent;
     button.disabled = true;
@@ -176,13 +191,24 @@ class ATSInvoiceHistoryCard extends HTMLElement {
     this._message.classList.remove("error");
 
     let blobUrl;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 60000);
     try {
       if (!this._hass || typeof this._hass.fetchWithAuth !== "function") {
         throw new Error("Frontend HA senza fetchWithAuth");
       }
+      const path = "/api/ats/invoice/" + yearText + "/" + encodeURIComponent(number);
+      if (download) {
+        try {
+          await this._downloadSigned(path, saveAs);
+          this._message.textContent = "Richiesta di download inviata.";
+          return;
+        } catch (_signError) {
+          this._message.textContent = "Firma non disponibile. Provo il download di riserva.";
+        }
+      }
       const response = await this._hass.fetchWithAuth(
-        "/api/ats/invoice/" + yearText + "/" + encodeURIComponent(number),
-        { method: "GET", cache: "no-store" }
+        path, { method: "GET", cache: "no-store", signal: controller.signal }
       );
       if (!response.ok) {
         throw new Error("HTTP " + response.status);
@@ -203,7 +229,7 @@ class ATSInvoiceHistoryCard extends HTMLElement {
         blobUrl = URL.createObjectURL(pdf);
         const anchor = document.createElement("a");
         anchor.href = blobUrl;
-        anchor.download = number + ".pdf";
+        anchor.download = saveAs;
         anchor.style.display = "none";
         this.shadowRoot.appendChild(anchor);
         anchor.click();
@@ -212,29 +238,75 @@ class ATSInvoiceHistoryCard extends HTMLElement {
         setTimeout(() => URL.revokeObjectURL(later), 120000);
         blobUrl = null;
       } else {
-        await this._viewPdfWithPdfJs(pdf, number);
+        await this._viewPdfWithPdfJs(pdf, number, saveAs);
       }
     } catch (_error) {
       if (blobUrl) URL.revokeObjectURL(blobUrl);
-      this._message.textContent = download
-        ? "Download PDF non riuscito. Riprova."
-        : "Visualizzazione PDF non riuscita. Usa Scarica PDF oppure riprova.";
+      this._message.textContent = this._pdfError(_error, controller.signal.aborted);
       this._message.classList.add("error");
     } finally {
+      clearTimeout(timeout);
       button.disabled = false;
       button.textContent = originalLabel;
     }
   }
 
+  async _downloadSigned(path, filename) {
+    // HA signs this exact same-origin path using the current user's session.
+    // Never log, persist or share the temporary signature.
+    let timer;
+    let result;
+    try {
+      result = await Promise.race([
+        this._hass.callWS({type: "auth/sign_path", path: path + "?download=1", expires: 120}),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error("Timeout firma URL")), 15000);
+        })
+      ]);
+    } finally { clearTimeout(timer); }
+    if (!result || typeof result.path !== "string" || !result.path.startsWith("/")) {
+      throw new Error("URL firmato non valido");
+    }
+    const url = new URL(result.path, window.location.origin);
+    if (url.origin !== window.location.origin || url.pathname !== path ||
+        url.searchParams.get("download") !== "1" || !url.searchParams.get("authSig")) {
+      throw new Error("URL firmato non valido");
+    }
+    const anchor = document.createElement("a");
+    anchor.href = url.pathname + url.search;
+    anchor.download = filename;
+    anchor.rel = "noreferrer";
+    anchor.referrerPolicy = "no-referrer";
+    anchor.style.display = "none";
+    this.shadowRoot.appendChild(anchor);
+    try { anchor.click(); } finally { anchor.remove(); }
+  }
+
+  _pdfError(error, timedOut) {
+    if (timedOut) return "Timeout durante il recupero del PDF. Controlla la connessione.";
+    const message = String(error && error.message || "");
+    const match = /^HTTP ([0-9]{3})$/.exec(message);
+    if (match) {
+      const status = match[1];
+      const details = {"401": "Sessione HA non valida", "403": "Accesso negato",
+        "404": "PDF non trovato", "409": "Sessione fornitore da rinnovare",
+        "429": "Troppe richieste", "503": "Servizio non disponibile"};
+      return "PDF: HTTP " + status + (details[status] ? " – " + details[status] : "");
+    }
+    if (message === "Risposta non PDF" || message === "Contenuto PDF non valido") {
+      return message + ". Verifica anche eventuali redirect del proxy.";
+    }
+    return "PDF non riuscito. Controlla la connessione e riprova.";
+  }
+
   async _loadPdfJs() {
-    // Fixed release: load code only when the user explicitly opens a PDF.
-    // The PDF bytes stay in the WebView and are NOT sent to the CDN.
+    // Bundled PDF.js: no external CDN or third-party requests.
     if (!ATSInvoiceHistoryCard._pdfJsPromise) {
       ATSInvoiceHistoryCard._pdfJsPromise = import(
-        "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/pdf.min.mjs"
+        "/ats_static/pdfjs/pdf.min.mjs?v=4.10.38"
       ).then((pdfjs) => {
         pdfjs.GlobalWorkerOptions.workerSrc =
-          "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/pdf.worker.min.mjs";
+          "/ats_static/pdfjs/pdf.worker.min.mjs?v=4.10.38";
         return pdfjs;
       }).catch((error) => {
         ATSInvoiceHistoryCard._pdfJsPromise = null;
@@ -244,7 +316,7 @@ class ATSInvoiceHistoryCard extends HTMLElement {
     return ATSInvoiceHistoryCard._pdfJsPromise;
   }
 
-  async _viewPdfWithPdfJs(pdfBlob, invoiceNumber) {
+  async _viewPdfWithPdfJs(pdfBlob, invoiceNumber, fileName) {
     // Native dialog stays in the same Android WebView; no external browser,
     // no blob: navigation and no publicly accessible file URL.
     if (this._pdfViewerDialog && this._pdfViewerDialog.open) {
@@ -284,7 +356,7 @@ class ATSInvoiceHistoryCard extends HTMLElement {
     top.className = "top";
     const heading = document.createElement("div");
     heading.className = "heading";
-    heading.textContent = "Fattura ATS " + invoiceNumber;
+    heading.textContent = fileName ? String(fileName).replace(/\.pdf$/i, "") : "Fattura ATS " + invoiceNumber;
     const close = document.createElement("button");
     close.type = "button";
     close.textContent = "Chiudi";

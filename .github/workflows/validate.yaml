@@ -20,7 +20,7 @@ jobs:
         run: |
           python -m compileall -q custom_components/ats
           node --check custom_components/ats/www/invoice-history-card.js
-          node --test tests/test_card_portability.cjs
+          node --test tests/test_card_portability.cjs tests/mobile_pdf.test.mjs
           python - <<'PY'
           import json
           from pathlib import Path
