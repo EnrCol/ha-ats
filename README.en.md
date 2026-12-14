@@ -82,7 +82,7 @@ title: Storico fatture ATS
 
 No `entity:` is required; the card finds the unique sensor with `ats_metric: invoice_count`, regardless of its area/device prefix. If the card finds several possible invoice sensors, an explicit `entity: sensor.YOUR_ACTUAL_ID` override remains available. The Markdown summary in both examples also identifies each metric dynamically using `integration_entities('ats')`.
 
-On first installation or update, hard-refresh the browser or restart the Companion App. In Lovelace **storage mode**, `/ats_static/invoice-history-card.js?v=0.4.5` is automatically registered/updated as a JavaScript module. In Lovelace **YAML resource mode**, manual module registration may be required if the automatic frontend fallback does not load it.
+On first installation or update, hard-refresh the browser or restart the Companion App. In Lovelace **storage mode**, `/ats_static/invoice-history-card.js?v=0.4.6` is automatically registered/updated as a JavaScript module. In Lovelace **YAML resource mode**, manual module registration may be required if the automatic frontend fallback does not load it.
 
 **Browser Mod or any separate third-party card is not required.**
 
