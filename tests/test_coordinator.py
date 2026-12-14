@@ -446,3 +446,79 @@ class TestCoordinatorModes(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(HA_AVAILABLE, "Home Assistant not installed")
+class TestSlowInvoices(unittest.IsolatedAsyncioTestCase):
+    """The invoice endpoint is slow: longer timeout, last list kept."""
+
+    def setUp(self):
+        self.hass = FakeHass()
+
+    def _routes(self, invoices):
+        return {
+            "index.aspx": FakeResp(200, text=home_html(FAKE_AT)),
+            "supply-light": FakeResp(200, json_data=[supply("TEST-1")]),
+            "/invoice/": invoices,
+            "reading-base": FakeResp(200, json_data=[{"Value": "10"}]),
+        }
+
+    async def _update(self, c, routes):
+        c._session = FakeAiohttpSession(routes)
+
+        async def fake_login(session, base_url, username, password):
+            return None
+
+        import ats.coordinator as m
+        orig = m.async_login
+        m.async_login = fake_login
+        try:
+            return await c._async_update_data()
+        finally:
+            m.async_login = orig
+
+    @staticmethod
+    def _timeout():
+        raise TimeoutError
+
+    async def test_invoice_request_uses_longer_timeout(self):
+        c = make_coordinator(self.hass)
+        seen = {}
+        routes = self._routes(FakeResp(200, json_data=[{"No": "F1"}]))
+        session = FakeAiohttpSession(routes)
+        orig_get = session.get
+
+        def get(url, headers=None, allow_redirects=True, **kw):
+            if "/invoice/" in url:
+                seen["timeout"] = kw.get("timeout")
+            return orig_get(url, headers=headers, allow_redirects=allow_redirects, **kw)
+
+        session.get = get
+        c._session = session
+
+        async def fake_login(session, base_url, username, password):
+            return None
+
+        import ats.coordinator as m
+        orig = m.async_login
+        m.async_login = fake_login
+        try:
+            await c._async_update_data()
+        finally:
+            m.async_login = orig
+        self.assertIs(seen["timeout"], coord.INVOICE_TIMEOUT)
+        self.assertGreater(coord.INVOICE_TIMEOUT.total, 30)
+
+    async def test_timeout_keeps_previous_invoices(self):
+        c = make_coordinator(self.hass)
+        c.data = await self._update(c, self._routes(FakeResp(200, json_data=[{"No": "F1"}])))
+        c._authenticated = True
+        data = await self._update(c, self._routes(self._timeout))
+        self.assertEqual([i["No"] for i in data["invoices"]], ["F1"])
+        self.assertEqual(data["supply_numbers"], ["TEST-1"])
+
+    async def test_timeout_without_previous_data_fails(self):
+        c = make_coordinator(self.hass)
+        c.data = None
+        with self.assertRaises(UpdateFailed):
+            await self._update(c, self._routes(self._timeout))

@@ -12,14 +12,15 @@ INTEGRATION = ROOT / "custom_components" / "ats"
 
 def test_manifest_and_frontend_asset_in_installed_integration():
     manifest = json.loads((INTEGRATION / "manifest.json").read_text())
-    assert manifest["version"] == "0.4.5"
+    assert manifest["version"] == "0.5.0b1"
     assert manifest["codeowners"] == ["@EnrCol"]
     assert manifest["documentation"] == "https://github.com/EnrCol/ha-ats"
     assert manifest["issue_tracker"] == "https://github.com/EnrCol/ha-ats/issues"
     assert {"frontend", "http", "lovelace"} <= set(manifest["dependencies"])
 
     card = (INTEGRATION / "www" / "invoice-history-card.js").read_text()
-    assert 'customElements.define("ats-invoice-history-card"' in card
+    assert '"ats-invoice-history-card", ATSInvoiceHistoryCard' in card
+    assert "customElements.define(type, cardClass)" in card
     assert "this._hass.fetchWithAuth(" in card
     assert "pdf.min.mjs" in card
     assert "anchor.download" in card

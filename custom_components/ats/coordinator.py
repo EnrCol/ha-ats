@@ -12,7 +12,7 @@ from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
-from .const import CONF_SELECTED_SUPPLIES
+from .const import CONF_SELECTED_SUPPLIES, USER_AGENT
 from .auth import (
     MODE_AUTO,
     MODE_COOKIE,
@@ -27,6 +27,11 @@ from .auth import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+# The invoice endpoint returns the whole history and can be slow to answer.
+INVOICE_TIMEOUT = aiohttp.ClientTimeout(total=120)
+# Marker: keep the list of the previous update.
+_KEEP = object()
 
 # The authenticated portal requests roughly the preceding year of readings.
 _READING_WINDOW_DAYS = 365
@@ -221,7 +226,7 @@ class ATSCoordinator(DataUpdateCoordinator):
         headers = {
             "Accept": "application/json, text/plain, */*",
             "Referer": self.base_url + "/",
-            "User-Agent": "HomeAssistant-ATS/0.4.0",
+            "User-Agent": USER_AGENT,
         }
         if self.mode == MODE_COOKIE:
             # Legacy mode only. With credentials, aiohttp sends CookieJar cookies.
@@ -229,11 +234,17 @@ class ATSCoordinator(DataUpdateCoordinator):
 
         try:
             supplies_payload = await self._request_json("utenze", headers)
-            invoices_payload = await self._request_json("fatture", headers)
+            # The invoice list is read from the start of the history at every
+            # update: the portal can take well over 30 s to answer it.
+            invoices_payload = await self._optional_request(
+                "fatture", headers, "invoices", INVOICE_TIMEOUT
+            )
             readings_payload = []
             reading_url = self._resolve_url("letture")
             if reading_url:
-                readings_payload = await self._request_json("letture", headers)
+                readings_payload = await self._optional_request(
+                    "letture", headers, "readings"
+                )
         except (UpdateFailed, ConfigEntryAuthFailed):
             raise
         except Exception:
@@ -242,6 +253,10 @@ class ATSCoordinator(DataUpdateCoordinator):
         supplies = _as_list(supplies_payload)
         invoices = _as_list(invoices_payload)
         readings = _as_list(readings_payload)
+        if invoices_payload is _KEEP:
+            invoices = list(self.data["invoices"])
+        if readings_payload is _KEEP:
+            readings = list(self.data["readings"])
         if self._selected_supplies:
             supplies = [s for s in supplies if _linked_to_supply(s, self._selected_supplies)]
             invoices = [i for i in invoices if _linked_to_supply(i, self._selected_supplies)]
@@ -262,7 +277,36 @@ class ATSCoordinator(DataUpdateCoordinator):
             "last_update": self.hass.loop.time(),
         }
 
-    async def _request_json(self, label: str, headers: dict) -> Any:
+    async def _optional_request(
+        self,
+        label: str,
+        headers: dict,
+        data_key: str,
+        timeout: aiohttp.ClientTimeout | None = None,
+    ) -> Any:
+        """Request invoices or readings, keeping the last list on a transient error.
+
+        A slow or failing invoice/reading endpoint must not make every ATS
+        entity unavailable when the supplies answer and a previous list
+        exists. Without a previous list (first refresh) the error is raised.
+        """
+        try:
+            return await self._request_json(label, headers, timeout)
+        except ConfigEntryAuthFailed:
+            raise
+        except UpdateFailed:
+            previous = getattr(self, "data", None)
+            if not isinstance(previous, dict) or data_key not in previous:
+                raise
+            _LOGGER.warning(
+                "ATS richiesta %s non riuscita: mantengo i dati dell'ultimo aggiornamento",
+                label,
+            )
+            return _KEEP
+
+    async def _request_json(
+        self, label: str, headers: dict, timeout: aiohttp.ClientTimeout | None = None
+    ) -> Any:
         """GET JSON for a label, renewing the session at most once per request.
 
         The URL is resolved from the current session token on every attempt, so
@@ -279,6 +323,7 @@ class ATSCoordinator(DataUpdateCoordinator):
                     urljoin(self.base_url + "/", url.lstrip("/")),
                     headers=headers,
                     allow_redirects=False,
+                    **({"timeout": timeout} if timeout is not None else {}),
                 ) as response:
                     status = response.status
                     if status in (401, 403, 301, 302, 303, 307, 308):
