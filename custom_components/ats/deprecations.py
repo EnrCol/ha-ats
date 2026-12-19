@@ -70,4 +70,11 @@ def _async_check(hass: HomeAssistant, entry: ConfigEntry) -> None:
 @callback
 def async_setup_deprecation_checks(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Check once Home Assistant has started: automations and scripts are loaded by then."""
-    entry.async_on_unload(async_at_started(hass, lambda _hass: _async_check(hass, entry)))
+
+    @callback
+    def _async_check_at_started(_hass: HomeAssistant) -> None:
+        # A plain lambda is not a callback: Home Assistant would run it in the executor,
+        # and the issue registry must be changed from the event loop.
+        _async_check(hass, entry)
+
+    entry.async_on_unload(async_at_started(hass, _async_check_at_started))

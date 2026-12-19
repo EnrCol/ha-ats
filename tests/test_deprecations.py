@@ -52,3 +52,22 @@ async def test_issue_names_sensor_and_automation(hass: HomeAssistant):
     assert issue is not None
     assert issue.translation_placeholders["entities"] == details.entity_id
     assert issue.translation_placeholders["items"] == "automation.usa_dettagli"
+
+
+async def test_check_at_started_runs_in_event_loop(hass: HomeAssistant):
+    """The start-up check is a callback: no thread-safety error from the issue registry."""
+    from homeassistant.core import CoreState
+
+    from custom_components.ats.deprecations import async_setup_deprecation_checks
+
+    entry, _ = await _setup(hass, [])
+    hass.set_state(CoreState.not_running)
+    async_setup_deprecation_checks(hass, entry)
+    ir.async_create_issue(
+        hass, DOMAIN, f"legacy_options_{entry.entry_id}", is_fixable=False,
+        severity=ir.IssueSeverity.WARNING, translation_key="legacy_options",
+    )
+    hass.set_state(CoreState.running)
+    hass.bus.async_fire("homeassistant_started")
+    await hass.async_block_till_done()
+    assert ir.async_get(hass).async_get_issue(DOMAIN, f"legacy_options_{entry.entry_id}") is None
