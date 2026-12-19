@@ -86,7 +86,7 @@ title: Storico fatture ATS
 
 **Non occorre impostare `entity:`:** la card trova il sensore con `ats_metric: invoice_count` anche se Home Assistant gli assegna un ID come `sensor.locale_tecnico_ats_ats_fatture_presenti`. Se eccezionalmente ci sono più sensori di storico possibili, puoi specificare `entity: sensor.ID_REALE`. Il riepilogo Markdown degli esempi usa `integration_entities('ats')` e `ats_metric`, senza ID fissi.
 
-Dopo la prima installazione o un aggiornamento, esegui un refresh completo della pagina oppure chiudi e riapri la Companion App. Su Lovelace in modalità **storage**, il modulo `/ats_static/invoice-history-card.js?v=0.4.5` viene aggiunto/aggiornato automaticamente fra le risorse. In modalità **YAML**, se il caricamento frontend automatico non è disponibile, potrebbe essere necessario dichiarare quella risorsa come `module` nella configurazione Lovelace.
+Dopo la prima installazione o un aggiornamento, esegui un refresh completo della pagina oppure chiudi e riapri la Companion App. Su Lovelace in modalità **storage**, il modulo `/ats_static/invoice-history-card.js` viene aggiunto/aggiornato automaticamente fra le risorse. In modalità **YAML**, se il caricamento frontend automatico non è disponibile, potrebbe essere necessario dichiarare quella risorsa come `module` nella configurazione Lovelace.
 
 **Non serve Browser Mod**, né un'altra card di terze parti.
 
@@ -147,3 +147,16 @@ Il collaudo con account reale della v0.4.2-beta.1 su Home Assistant Test ha veri
 - [Problemi e richieste](https://github.com/EnrCol/ha-ats/issues)
 
 Per un problema indica versione di Home Assistant, release ATS, sintomo ed eventuali log **ripuliti dai dati sensibili**.
+
+## Ambito e manutenzione
+
+Questa integrazione è considerata **completa**. Gli interventi futuri riguardano solo:
+
+- bug e regressioni;
+- modifiche del portale del fornitore;
+- compatibilità con le nuove versioni di Home Assistant;
+- funzionalità realmente utili a un numero significativo di utenti.
+
+Non vengono accettate personalizzazioni per singoli casi o nuove opzioni di configurazione
+che aumentano la complessità senza un beneficio generale. L'obiettivo è un'integrazione
+affidabile e semplice da mantenere.

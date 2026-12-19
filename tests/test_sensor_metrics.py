@@ -174,6 +174,7 @@ class TestInvoiceHistory(unittest.TestCase):
             "importo_totale": 20.10,
             "emissione": "07-08-2026", "scadenza": "08-09-2026",
             "stato": "Pagata", "importo_pagato": 20.10,
+            "residuo": None, "pagata": None, "da_pagare": None,
         })
         self.assertEqual(history[1]["emissione"], "04-01-2026")
         self.assertEqual(history[1]["importo_pagato"], 0.0)
@@ -440,3 +441,17 @@ class TestEmptyVsUnknownCounts(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class InvoiceHistoryPaymentFields(unittest.TestCase):
+    """residuo / pagata / da_pagare in the history replace the "Dettagli fatture" sensor."""
+
+    def test_payment_fields(self):
+        items = [
+            invoice("2026-08-07", 20.0, RemainingAmount=20.0, Payed=False, ToPay=True),
+            invoice("2026-05-07", 18.0, RemainigAmount="0", Payed=True, ToPay=True),
+        ]
+        history = sensor_mod._invoice_history(items)["storico_fatture"]
+        self.assertEqual((history[0]["residuo"], history[0]["pagata"], history[0]["da_pagare"]), (20.0, False, True))
+        # An explicit Payed=True wins over ToPay, as in the old details sensor.
+        self.assertEqual((history[1]["residuo"], history[1]["pagata"], history[1]["da_pagare"]), (0.0, True, False))

@@ -42,6 +42,7 @@ from .const import (
     DOMAIN,
     MAX_SCAN_INTERVAL,
     MIN_SCAN_INTERVAL,
+    USER_AGENT,
 )
 
 from .coordinator import _as_list, extract_supply_numbers, is_active_supply
@@ -115,7 +116,7 @@ async def _validate_portal_credentials(
                         headers={
                             "Accept": "application/json, text/plain, */*",
                             "Referer": DEFAULT_BASE_URL + "/",
-                            "User-Agent": "HomeAssistant-ATS/0.4.0",
+                            "User-Agent": USER_AGENT,
                         },
                         allow_redirects=False,
                     ) as response:
@@ -140,9 +141,10 @@ class ATSConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     async def async_step_user(self, user_input=None):
         errors = {}
         if user_input is not None:
-            await self.async_set_unique_id("ats_portal")
-            self._abort_if_unique_id_configured()
             username = (user_input.get(CONF_USERNAME) or "").strip()
+            # One entry per ATS account (older installs used a fixed ID, migrated at setup).
+            await self.async_set_unique_id(username.lower())
+            self._abort_if_unique_id_configured()
             password = user_input.get(CONF_PASSWORD) or ""
             error = _validate_input({
                 CONF_BASE_URL: DEFAULT_BASE_URL,

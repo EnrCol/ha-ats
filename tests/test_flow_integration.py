@@ -43,8 +43,8 @@ async def test_auto_flow_creates_entry(hass, patch_validate):
     )
     assert result["type"] == FlowResultType.CREATE_ENTRY
     entry = result["result"]
-    # unique_id preserved (single customer per instance), not derived/changed.
-    assert entry.unique_id == "ats_portal"
+    # One entry per ATS account: the unique ID is the username (lower case).
+    assert entry.unique_id == "user"
     assert entry.data[CONF_USERNAME] == "user"
     assert entry.data.get(CONF_SUPPLY_PATH, "") == ""
     assert entry.data.get(CONF_INVOICE_PATH, "") == ""
@@ -129,3 +129,15 @@ async def test_multiple_active_supplies_can_be_selected(hass, monkeypatch):
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["result"].data[CONF_SELECTED_SUPPLIES] == ["TEST-2"]
+
+
+async def test_second_account_allowed_same_account_refused(hass, patch_validate):
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    MockConfigEntry(domain=DOMAIN, unique_id="user", data={CONF_USERNAME: "user"}).add_to_hass(hass)
+    for username, expected in (("USER", FlowResultType.ABORT), ("other", FlowResultType.CREATE_ENTRY)):
+        result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_USERNAME: username, CONF_PASSWORD: "pw"}
+        )
+        assert result["type"] == expected

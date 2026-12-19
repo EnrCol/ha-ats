@@ -77,3 +77,10 @@ jobs:
       - uses: hacs/action@main
         with:
           category: integration
+  common-modules:
+    # Modules shared verbatim by ha-ats, ha-contarina, ha-mytim and ha-plenitude. If this fails, a shared
+    # module was edited here only: apply the change to every repository and update common.sha256 everywhere.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sha256sum -c common.sha256

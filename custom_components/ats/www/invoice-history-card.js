@@ -6,7 +6,12 @@ class ATSInvoiceHistoryCard extends HTMLElement {
       throw new Error("ATS: entity deve essere un entity_id valido");
     }
     this._config = config;
+    this._lastSignature = undefined;
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
+  }
+
+  static getStubConfig() {
+    return {};
   }
 
   _resolveInvoiceEntity(hass) {
@@ -74,6 +79,37 @@ class ATSInvoiceHistoryCard extends HTMLElement {
     }).format(Number(value)) + " €";
   }
 
+  // Same date style in every utility card: GG/MM/AAAA (input ISO or GG-MM-AAAA).
+  _date(value) {
+    const text = String(value || "").trim();
+    let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(text);
+    if (m) return m[3] + "/" + m[2] + "/" + m[1];
+    m = /^(\d{2})[-/](\d{2})[-/](\d{4})$/.exec(text);
+    return m ? m[1] + "/" + m[2] + "/" + m[3] : "—";
+  }
+
+  _count(n) {
+    return n + (n === 1 ? " fattura" : " fatture");
+  }
+
+  async _archive(button) {
+    const label = button.textContent;
+    button.disabled = true;
+    button.textContent = "Archiviazione…";
+    this._message.textContent = "";
+    this._message.classList.remove("error");
+    try {
+      await this._hass.callService("ats", "download_invoices", {});
+      this._message.textContent = "PDF mancanti archiviati.";
+    } catch (error) {
+      this._message.textContent = "Archiviazione non riuscita: " + (error?.message || "errore sconosciuto");
+      this._message.classList.add("error");
+    } finally {
+      button.disabled = false;
+      button.textContent = label;
+    }
+  }
+
   _render(attrs) {
     const previous = new Set();
     this.shadowRoot.querySelectorAll("details[data-year]").forEach((el) => {
@@ -95,7 +131,7 @@ class ATSInvoiceHistoryCard extends HTMLElement {
       ".details{min-width:180px;flex:1;line-height:1.55}",
       ".secondary{font-size:.88em;color:var(--secondary-text-color)}",
       "button{cursor:pointer;padding:9px 12px;border-radius:8px;",
-      "background:var(--primary-color);color:white;border:0;min-height:38px}",
+      "background:var(--primary-color);color:var(--text-primary-color,#fff);border:0;min-height:38px;font:inherit}",
       ".pdf-actions{display:flex;gap:8px;flex-wrap:wrap}",
       "button:disabled{opacity:.6;cursor:wait}",
       ".notice{font-size:.88em;color:var(--secondary-text-color);padding:6px 0}",
@@ -104,10 +140,16 @@ class ATSInvoiceHistoryCard extends HTMLElement {
     this.shadowRoot.appendChild(style);
 
     const card = this._e("ha-card");
-    card.setAttribute("header", this._config.title || "Storico fatture ATS");
+    card.setAttribute("header", this._config.title || "Bollette · ATS");
     const container = this._e("div", "container");
     this._message = this._e("div", "notice");
     this._message.setAttribute("role", "status");
+    if (this._config.show_archive !== false && invoices.some((invoice) => invoice.pdf_disponibile === true)) {
+      const archive = this._e("button", "", "Archivia PDF mancanti");
+      archive.type = "button";
+      archive.addEventListener("click", () => this._archive(archive));
+      container.appendChild(archive);
+    }
     container.appendChild(this._message);
 
     if (!invoices.length) {
@@ -118,17 +160,18 @@ class ATSInvoiceHistoryCard extends HTMLElement {
         details.dataset.year = year;
         details.open = previous.size ? previous.has(year) : index === 0;
         const summaryData = years[year] || {};
-        const label = year + " · " + (summaryData.numero_fatture || 0) +
-          " fatture · " + this._money(summaryData.totale_fatturato);
+        const label = year + " · " + this._count(summaryData.numero_fatture || 0) +
+          " · " + this._money(summaryData.totale_fatturato);
         details.appendChild(this._e("summary", "", label));
 
         invoices.filter((invoice) => String(invoice.anno) === year).forEach((invoice) => {
           const row = this._e("div", "invoice");
           const lines = this._e("div", "details");
-          lines.appendChild(this._e("div", "", (invoice.emissione || "Data sconosciuta") +
-            " · " + this._money(invoice.importo_totale)));
+          lines.appendChild(this._e("div", "", this._date(invoice.emissione) +
+            " · " + this._money(invoice.importo_totale) +
+            (invoice.numero ? " · n. " + invoice.numero : "")));
           lines.appendChild(this._e("div", "secondary", "Scadenza: " +
-            (invoice.scadenza || "—") + " · Stato: " +
+            this._date(invoice.scadenza) + " · Stato: " +
             (invoice.stato || "Non disponibile")));
           lines.appendChild(this._e("div", "secondary", "Pagato: " +
             this._money(invoice.importo_pagato)));
@@ -484,6 +527,17 @@ class ATSInvoiceHistoryCard extends HTMLElement {
   }
 }
 
-if (!customElements.get("ats-invoice-history-card")) {
-  customElements.define("ats-invoice-history-card", ATSInvoiceHistoryCard);
-}
+// Same registration in every utility card. Up to HA 2026.10 the frontend swaps the element registry at
+// start-up (scoped registry polyfill): define the card after the swap, or it is "not found" until a reload.
+((type, cardClass, name, description) => {
+  const define = () => {
+    if (!customElements.get(type)) customElements.define(type, cardClass);
+  };
+  if (window.CustomElementRegistryPolyfill || customElements.get("home-assistant")) define();
+  else customElements.whenDefined("home-assistant").then(define);
+  window.customCards = window.customCards || [];
+  if (!window.customCards.some((card) => card.type === type)) {
+    window.customCards.push({ type, name, description, preview: false });
+  }
+})("ats-invoice-history-card", ATSInvoiceHistoryCard, "Bollette ATS",
+  "Fatture ATS per anno, con apertura, download e archiviazione dei PDF.");

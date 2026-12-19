@@ -1,6 +1,10 @@
 {
   "domain": "ats",
   "name": "Alto Trevigiano Servizi (ATS)",
+  "after_dependencies": [
+    "automation",
+    "script"
+  ],
   "codeowners": [
     "@EnrCol"
   ],
@@ -15,5 +19,5 @@
   "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/EnrCol/ha-ats/issues",
   "requirements": [],
-  "version": "0.4.5"
+  "version": "0.5.0b3"
 }
